@@ -5,14 +5,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,13 +24,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -37,7 +41,6 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PrecisionManufacturing
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,9 +88,12 @@ import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
 import com.example.report.ui.components.PdfActionsSheet
+import com.example.report.ui.components.SectionCard
 import com.example.report.ui.components.StatTile
+import com.example.report.ui.components.TagChip
 import com.example.report.ui.components.WorkTypeBadge
 import com.example.report.ui.theme.AppColors
+import com.example.report.ui.theme.MonoFontFamily
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -108,7 +115,7 @@ fun EquipmentHistoryScreen(
     var reports by remember { mutableStateOf<List<MaintenanceReport>>(emptyList()) }
     var filterWorkType by remember { mutableStateOf<WorkType?>(null) }
     var filterExpanded by remember { mutableStateOf(false) }
-    var showSpecs by remember { mutableStateOf(false) }
+    var showSpecs by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var pdfSheetFile by remember { mutableStateOf<File?>(null) }
@@ -154,14 +161,27 @@ fun EquipmentHistoryScreen(
         topBar = {
             BrandedTopBar(
                 title = "Equipment History",
-                subtitle = "NCC • Search by Tag No. & Export PDF",
+                subtitle = "${equipmentList.size} plant tags • ${reportedTags.size} with logs",
                 actions = {
                     IconButton(
                         onClick = { exportPdf(false) },
                         enabled = selectedEquipment != null,
                         modifier = Modifier.testTag("equipment_export_pdf_button"),
                     ) {
-                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = "Export PDF / Share")
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (selectedEquipment != null) 0.14f else 0.06f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.PictureAsPdf,
+                                contentDescription = "Export PDF / Share",
+                                tint = if (selectedEquipment != null) Color.White else Color.White.copy(alpha = 0.4f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
                 },
             )
@@ -181,17 +201,13 @@ fun EquipmentHistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.Surface,
-                        border = BorderStroke(1.dp, AppColors.Border),
-                    ) {
+                    SectionCard {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
-                                "Select Equipment Tag Number",
+                                "Lookup Equipment Tag",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = AppColors.TextMuted,
+                                color = AppColors.TextSecondary,
                             )
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,7 +237,12 @@ fun EquipmentHistoryScreen(
                                     modifier = Modifier
                                         .weight(5f)
                                         .testTag("history_tag_input"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        unfocusedBorderColor = AppColors.Border,
+                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                    ),
                                 )
                                 OutlinedTextField(
                                     value = selectedEquipment?.description ?: "Tap to browse...",
@@ -232,90 +253,62 @@ fun EquipmentHistoryScreen(
                                     modifier = Modifier
                                         .weight(6f)
                                         .clickable { showPicker = true },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        unfocusedBorderColor = AppColors.Border,
+                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                    ),
                                 )
-                            }
-
-                            selectedEquipment?.let { eq ->
-                                Spacer(Modifier.height(10.dp))
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(AppColors.Primary.copy(alpha = 0.05f))
-                                        .border(1.dp, AppColors.Border, RoundedCornerShape(10.dp))
-                                        .clickable { showSpecs = !showSpecs }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Memory, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = eq.quickSpecSummary.ifBlank { "Motor Specifications" },
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = AppColors.Primary,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Icon(
-                                            if (showSpecs) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                            contentDescription = "Toggle specs",
-                                            tint = AppColors.TextMuted,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    AnimatedVisibility(visible = showSpecs) {
-                                        Column {
-                                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = AppColors.Border)
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                listOf(
-                                                    "Type" to eq.type,
-                                                    "Power (kW)" to eq.kw,
-                                                    "Voltage (V)" to eq.voltage,
-                                                    "Current (A)" to eq.amps,
-                                                    "Speed (RPM)" to eq.rpm,
-                                                    "Frame" to eq.frame,
-                                                    "Make" to eq.make,
-                                                    "DE Bearing" to eq.bearingDe,
-                                                    "NDE Bearing" to eq.bearingNde,
-                                                    "Grease" to eq.greaseType,
-                                                    "Stock Qty" to eq.stockQty,
-                                                ).filter { it.second.isNotBlank() }.forEach { (k, v) ->
-                                                    Column {
-                                                        Text(k, fontSize = 10.sp, color = AppColors.TextMuted, fontWeight = FontWeight.SemiBold)
-                                                        Text(v, fontSize = 12.sp, color = AppColors.TextDark, fontWeight = FontWeight.Bold)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                             }
 
                             if (reportedTags.isNotEmpty()) {
                                 Spacer(Modifier.height(10.dp))
-                                FlowRow(
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
                                         "Recent:",
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = AppColors.TextMuted,
-                                        modifier = Modifier.align(Alignment.CenterVertically),
                                     )
-                                    reportedTags.take(5).forEach { lower ->
+                                    reportedTags.take(6).forEach { lower ->
                                         val eq = equipmentList.firstOrNull { it.tag.lowercase(Locale.ROOT) == lower }
                                             ?: EquipmentItem(tag = lower.uppercase(Locale.ROOT))
-                                        AssistChip(
-                                            onClick = { selectEquipment(eq) },
-                                            label = { Text(eq.tag, fontSize = 11.sp) },
-                                        )
+                                        val isActive = selectedEquipment?.tag?.equals(eq.tag, ignoreCase = true) == true
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(if (isActive) AppColors.Primary else AppColors.PrimarySoft)
+                                                .border(
+                                                    1.dp,
+                                                    if (isActive) AppColors.Primary else AppColors.Border,
+                                                    RoundedCornerShape(18.dp),
+                                                )
+                                                .clickable { selectEquipment(eq) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isActive) AppColors.AccentGold else AppColors.Accent),
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                eq.tag,
+                                                fontFamily = MonoFontFamily,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isActive) Color.White else AppColors.Primary,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -325,23 +318,139 @@ fun EquipmentHistoryScreen(
 
                 if (selectedEquipment != null) {
                     val eq = selectedEquipment!!
+
+                    // Industrial Dark-Slate Motor Nameplate Card
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            shadowElevation = 2.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(AppColors.NameplateGradient)
+                                    .border(1.dp, AppColors.AccentBright.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                                    .clickable { showSpecs = !showSpecs }
+                                    .padding(16.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(AppColors.AccentBright.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Memory,
+                                            contentDescription = null,
+                                            tint = AppColors.AccentGold,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = eq.tag,
+                                            fontFamily = MonoFontFamily,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.AccentGold,
+                                        )
+                                        Text(
+                                            text = eq.description.ifBlank { "Equipment Nameplate" },
+                                            fontSize = 12.5.sp,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        if (showSpecs) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                        contentDescription = "Toggle specs",
+                                        tint = AppColors.HeaderSub,
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = showSpecs) {
+                                    val specs = listOf(
+                                        "TYPE" to eq.type,
+                                        "POWER" to eq.kw.takeIf { it.isNotBlank() }?.let { "$it kW" }.orEmpty(),
+                                        "VOLTAGE" to eq.voltage.takeIf { it.isNotBlank() }?.let { "${it}V" }.orEmpty(),
+                                        "CURRENT" to eq.amps.takeIf { it.isNotBlank() }?.let { "${it}A" }.orEmpty(),
+                                        "SPEED" to eq.rpm.takeIf { it.isNotBlank() }?.let { "$it RPM" }.orEmpty(),
+                                        "FRAME" to eq.frame,
+                                        "MAKE" to eq.make,
+                                        "DE BEARING" to eq.bearingDe,
+                                        "NDE BEARING" to eq.bearingNde,
+                                        "GREASE" to eq.greaseType,
+                                        "STOCK" to eq.stockQty,
+                                    ).filter { it.second.isNotBlank() }
+
+                                    Column {
+                                        Spacer(Modifier.height(12.dp))
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                                        Spacer(Modifier.height(12.dp))
+                                        if (specs.isEmpty()) {
+                                            Text(
+                                                "No detailed motor specs recorded for this tag.",
+                                                fontSize = 11.5.sp,
+                                                color = AppColors.HeaderSub,
+                                            )
+                                        } else {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                specs.forEach { (k, v) ->
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(Color.White.copy(alpha = 0.07f))
+                                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    ) {
+                                                        Text(
+                                                            k,
+                                                            fontFamily = MonoFontFamily,
+                                                            fontSize = 9.sp,
+                                                            color = AppColors.HeaderSub,
+                                                        )
+                                                        Text(
+                                                            v,
+                                                            fontFamily = MonoFontFamily,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.White,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Total Reports", "${reports.size}", Modifier.weight(1f), Icons.Outlined.AssignmentTurnedIn)
+                            StatTile("Reports", "${reports.size}", Modifier.weight(1f), Icons.Outlined.AssignmentTurnedIn)
                             StatTile("Last Date", reports.firstOrNull()?.reportDate ?: "-", Modifier.weight(1f), Icons.Outlined.Event, AppColors.Accent)
                             StatTile("Top Work", topWorkType, Modifier.weight(1f), Icons.Outlined.Build, AppColors.InfoTeal)
                         }
                     }
+
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { exportPdf(true) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(50.dp)
                                     .testTag("history_whatsapp_button"),
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.WhatsApp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -349,16 +458,17 @@ fun EquipmentHistoryScreen(
                             }
                             OutlinedButton(
                                 onClick = { exportPdf(false) },
-                                modifier = Modifier.height(48.dp),
+                                modifier = Modifier.height(50.dp),
                                 border = BorderStroke(1.dp, AppColors.Primary),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
                                 Spacer(Modifier.width(6.dp))
-                                Text("PDF Options", color = AppColors.Primary, fontSize = 13.sp)
+                                Text("PDF Options", color = AppColors.Primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
+
                     item {
                         ExposedDropdownMenuBox(
                             expanded = filterExpanded,
@@ -373,7 +483,12 @@ fun EquipmentHistoryScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.Surface,
+                                    unfocusedContainerColor = AppColors.Surface,
+                                    unfocusedBorderColor = AppColors.Border,
+                                ),
                             )
                             ExposedDropdownMenu(
                                 expanded = filterExpanded,
@@ -403,7 +518,7 @@ fun EquipmentHistoryScreen(
 
                     if (loading) {
                         item {
-                            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = AppColors.Primary)
                             }
                         }
@@ -416,20 +531,25 @@ fun EquipmentHistoryScreen(
                             )
                         }
                     } else {
-                        items(reports, key = { it.id }) { r ->
-                            EquipmentHistoryCard(r)
+                        itemsIndexed(reports, key = { _, r -> r.id }) { idx, r ->
+                            EquipmentTimelineRow(
+                                report = r,
+                                isFirst = idx == 0,
+                                isLast = idx == reports.lastIndex,
+                            )
                         }
                     }
                 } else {
                     item {
-                        Spacer(Modifier.height(6.dp))
                         EmptyStateCard(
                             icon = Icons.Outlined.PrecisionManufacturing,
                             title = "Select an Equipment Tag",
-                            subtitle = "Choose a motor or equipment tag from the cement plant list (${equipmentList.size} tags) to review its full maintenance log and share a PDF report on WhatsApp.",
+                            subtitle = "Pick a motor or equipment tag from the cement plant directory (${equipmentList.size} tags) to inspect its nameplate specs, maintenance timeline, and share a PDF report.",
                         )
                     }
                 }
+
+                item { Spacer(Modifier.height(10.dp)) }
             }
         }
     }
@@ -463,74 +583,128 @@ fun EquipmentHistoryScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EquipmentHistoryCard(r: MaintenanceReport) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.Surface,
-        border = BorderStroke(1.dp, AppColors.Border),
+private fun EquipmentTimelineRow(
+    report: MaintenanceReport,
+    isFirst: Boolean,
+    isLast: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("${r.reportDate}  •  #${r.dailySeq}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
-                Spacer(Modifier.weight(1f))
-                WorkTypeBadge(r.workType, compact = true)
-            }
-            if (r.motorSerialNumber.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text("Motor Serial Number: ${r.motorSerialNumber}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextMuted)
-            }
-            Spacer(Modifier.height(8.dp))
-            CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(r.workDetails)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AppColors.Background)
-                        .padding(10.dp),
-                ) {
-                    Text(r.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
-                }
-            }
-            if (r.spareParts.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text("Spare parts: ${r.spareParts.joinToString(" • ")}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextMuted)
-            }
-            if (r.attachments.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("${r.attachments.size} attachment(s)", fontSize = 11.sp, color = AppColors.TextMuted)
-                }
-            }
-            Spacer(Modifier.height(5.dp))
-            Text(
-                "Safety ${r.safetyCompliance}%  •  Instructions ${r.instructionCompliance}%  •  Housekeeping ${r.housekeepingCompliance}%",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AppColors.Primary,
+        // Timeline rail
+        Column(
+            modifier = Modifier
+                .width(24.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(16.dp)
+                    .background(if (isFirst) Color.Transparent else AppColors.Border),
             )
-            Spacer(Modifier.height(6.dp))
-            Text("Performed By:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextMuted)
-            Spacer(Modifier.height(4.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                r.technicians.forEach { t ->
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(report.workType.color)
+                    .border(2.dp, AppColors.Surface, CircleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .weight(1f)
+                    .background(if (isLast) Color.Transparent else AppColors.Border),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        SectionCard(
+            stripeColor = report.workType.color,
+            modifier = Modifier.weight(1f),
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TagChip(text = "${report.reportDate}  #${report.dailySeq}", color = AppColors.Primary)
+                    Spacer(Modifier.weight(1f))
+                    WorkTypeBadge(report.workType, compact = true)
+                }
+                if (report.motorSerialNumber.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
                     Text(
-                        text = "[${t.codeNo}] ${t.name}${if (t.jobTitle.isNotBlank()) " • ${t.jobTitle}" else ""}",
-                        fontSize = 11.sp,
+                        "Motor S/N: ${report.motorSerialNumber}",
+                        fontFamily = MonoFontFamily,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = AppColors.TextDark,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(AppColors.Primary.copy(alpha = 0.06f))
-                            .border(1.dp, AppColors.Border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = AppColors.TextMuted,
                     )
+                }
+                Spacer(Modifier.height(8.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(report.workDetails)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AppColors.SurfaceMuted)
+                            .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                    ) {
+                        Text(report.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
+                    }
+                }
+                if (report.spareParts.isNotEmpty() || report.attachments.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (report.spareParts.isNotEmpty()) {
+                            Text(
+                                "Parts: ${report.spareParts.joinToString(" • ")}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.WarningText,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(AppColors.AccentSoft)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (report.attachments.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(13.dp))
+                                Text("${report.attachments.size}", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Safety ${report.safetyCompliance}%  •  Instructions ${report.instructionCompliance}%  •  Housekeeping ${report.housekeepingCompliance}%",
+                    fontFamily = MonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.PrimaryLight,
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    report.technicians.forEach { t ->
+                        Text(
+                            text = "[${t.codeNo}] ${t.name}",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.TextDark,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AppColors.PrimarySoft)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }

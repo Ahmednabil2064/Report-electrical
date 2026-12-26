@@ -37,19 +37,24 @@ import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.PrecisionManufacturing
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
@@ -66,12 +71,13 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -96,6 +102,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.report.data.model.Employee
@@ -107,12 +114,18 @@ import com.example.report.data.model.detectLayoutDirection
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
+import com.example.report.ui.components.CircularGauge
 import com.example.report.ui.components.EmployeePickerSheet
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
+import com.example.report.ui.components.FormSectionHeader
 import com.example.report.ui.components.PdfActionsSheet
+import com.example.report.ui.components.SectionCard
+import com.example.report.ui.components.StatTile
+import com.example.report.ui.components.TagChip
 import com.example.report.ui.components.WorkTypeBadge
 import com.example.report.ui.theme.AppColors
+import com.example.report.ui.theme.MonoFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -195,6 +208,16 @@ fun DailyReportsScreen(
     }
 
     LaunchedEffect(dateKey) { loadReports() }
+
+    val uniqueCrewCount = remember(dailyReports) {
+        dailyReports.flatMap { it.technicians }.map { it.codeNo.lowercase(Locale.ROOT) }.toSet().size
+    }
+    val totalAttachments = remember(dailyReports) {
+        dailyReports.sumOf { it.attachments.size }
+    }
+    val workTypeCount = remember(dailyReports) {
+        dailyReports.map { it.workType }.toSet().size
+    }
 
     fun findEmployee(query: String): Employee? {
         val q = query.trim().lowercase(Locale.ROOT)
@@ -398,7 +421,102 @@ fun DailyReportsScreen(
                         onClick = { exportDailyPdf() },
                         modifier = Modifier.testTag("daily_export_pdf_button"),
                     ) {
-                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = "Export PDF / Share")
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.PictureAsPdf,
+                                contentDescription = "Export PDF / Share",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                },
+                bottomContent = {
+                    // Embedded precision date strip inside hero header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.11f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { shiftDate(-1) },
+                            modifier = Modifier.testTag("date_prev_button"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                                contentDescription = "Previous day",
+                                tint = Color.White,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { openDatePicker() }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .testTag("date_picker_trigger"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.CalendarToday,
+                                contentDescription = null,
+                                tint = AppColors.AccentGold,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                displayDate,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Icon(
+                                Icons.Outlined.EditCalendar,
+                                contentDescription = null,
+                                tint = AppColors.HeaderSub,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { shiftDate(1) },
+                            modifier = Modifier.testTag("date_next_button"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = "Next day",
+                                tint = Color.White,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(AppColors.AccentBright)
+                                .clickable { selectedDateMillis = System.currentTimeMillis() }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("date_today_button"),
+                        ) {
+                            Text(
+                                "Today",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.PrimaryDeep,
+                            )
+                        }
                     }
                 },
             )
@@ -417,119 +535,116 @@ fun DailyReportsScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Date Selector Card
+                // Daily Snapshot Gauge & Quick Stats
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.Surface,
-                        border = BorderStroke(1.dp, AppColors.Border),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                IconButton(
-                                    onClick = { shiftDate(-1) },
-                                    modifier = Modifier.testTag("date_prev_button"),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous day", tint = AppColors.Primary)
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(AppColors.Background)
-                                        .border(1.dp, AppColors.Border, RoundedCornerShape(10.dp))
-                                        .clickable { openDatePicker() }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp)
-                                        .testTag("date_picker_trigger"),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(displayDate, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.Primary)
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(Icons.Outlined.EditCalendar, contentDescription = null, tint = AppColors.Accent, modifier = Modifier.size(15.dp))
-                                }
-                                IconButton(
-                                    onClick = { shiftDate(1) },
-                                    modifier = Modifier.testTag("date_next_button"),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next day", tint = AppColors.Primary)
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Daily Reports: ${dailyReports.size}",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.TextDark,
-                                )
-                                Spacer(Modifier.weight(1f))
-                                TextButton(
-                                    onClick = { selectedDateMillis = System.currentTimeMillis() },
-                                    modifier = Modifier.testTag("date_today_button"),
-                                ) {
-                                    Text("Today", fontSize = 12.sp)
-                                }
-                            }
-                            LinearProgressIndicator(
-                                progress = { (dailyReports.size / 10f).coerceIn(0f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
-                                color = if (dailyReports.size >= 10) AppColors.Accent else AppColors.Primary,
-                                trackColor = AppColors.Border,
+                    SectionCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularGauge(
+                                progress = (dailyReports.size / 10f).coerceIn(0f, 1f),
+                                label = "Daily Goal",
+                                centerText = "${dailyReports.size}/10",
+                                color = if (dailyReports.size >= 10) AppColors.WhatsApp else AppColors.AccentBright,
+                                ringSize = 62.dp,
+                                strokeWidth = 6.dp,
                             )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile(
+                                        label = "Crew Active",
+                                        value = "$uniqueCrewCount",
+                                        icon = Icons.Outlined.Groups,
+                                        color = AppColors.Primary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    StatTile(
+                                        label = "Categories",
+                                        value = "$workTypeCount",
+                                        icon = Icons.Outlined.Category,
+                                        color = AppColors.InfoTeal,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile(
+                                        label = "Attachments",
+                                        value = "$totalAttachments",
+                                        icon = Icons.Outlined.AttachFile,
+                                        color = AppColors.Accent,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    StatTile(
+                                        label = "Plant Tags",
+                                        value = "${equipmentList.size}",
+                                        icon = Icons.Outlined.PrecisionManufacturing,
+                                        color = AppColors.PrimaryLight,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
                 // Add / Edit Report Form Card
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.Surface,
-                        border = BorderStroke(
-                            if (editingReportId != null) 1.5.dp else 1.dp,
-                            if (editingReportId != null) AppColors.Accent else AppColors.Border,
-                        ),
+                    SectionCard(
+                        stripeColor = if (editingReportId != null) AppColors.AccentBright else AppColors.Primary,
+                        borderColor = if (editingReportId != null) AppColors.Accent else AppColors.Border,
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { formExpanded = !formExpanded }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = if (editingReportId != null) Icons.Outlined.EditNote else Icons.Outlined.AddCircleOutline,
-                                    contentDescription = null,
-                                    tint = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (editingReportId != null) {
-                                        "Editing Report #$editingSeq ($dateKey)"
-                                    } else {
-                                        "Add Daily Report (#${dailyReports.size + 1})"
-                                    },
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (editingReportId != null) AppColors.AccentSoft else AppColors.PrimarySoft,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (editingReportId != null) Icons.Outlined.EditNote else Icons.Outlined.AddCircleOutline,
+                                        contentDescription = null,
+                                        tint = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (editingReportId != null) {
+                                            "Editing Report #$editingSeq"
+                                        } else {
+                                            "New Maintenance Report (#${dailyReports.size + 1})"
+                                        },
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (editingReportId != null) AppColors.WarningText else AppColors.PrimaryDeep,
+                                    )
+                                    Text(
+                                        text = if (editingReportId != null) "Updating archived record for $dateKey" else "Log motor maintenance, spare parts & crew",
+                                        fontSize = 11.sp,
+                                        color = AppColors.TextMuted,
+                                    )
+                                }
                                 if (editingReportId != null) {
                                     TextButton(onClick = { clearForm() }) {
-                                        Text("Cancel", fontSize = 12.sp)
+                                        Text("Cancel", fontSize = 12.sp, color = AppColors.ErrorText)
                                     }
                                 }
                                 Icon(
@@ -543,18 +658,17 @@ fun DailyReportsScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                        .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
                                 ) {
-                                    HorizontalDivider(color = AppColors.Border)
-                                    Spacer(Modifier.height(12.dp))
+                                    HorizontalDivider(color = AppColors.BorderSubtle)
+                                    Spacer(Modifier.height(14.dp))
 
-                                    Text(
-                                        text = "Equipment Tag Number & Name",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppColors.TextMuted,
+                                    FormSectionHeader(
+                                        step = "01",
+                                        title = "Equipment Identification",
+                                        icon = Icons.Outlined.PrecisionManufacturing,
                                     )
-                                    Spacer(Modifier.height(6.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
                                             value = tagText,
@@ -578,7 +692,12 @@ fun DailyReportsScreen(
                                             modifier = Modifier
                                                 .weight(5f)
                                                 .testTag("report_tag_input"),
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                unfocusedBorderColor = AppColors.Border,
+                                                focusedContainerColor = AppColors.SurfaceMuted,
+                                                unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            ),
                                         )
                                         OutlinedTextField(
                                             value = equipNameText,
@@ -587,43 +706,61 @@ fun DailyReportsScreen(
                                             label = { Text("Equipment Name") },
                                             singleLine = true,
                                             modifier = Modifier.weight(6f),
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                unfocusedBorderColor = AppColors.Border,
+                                                focusedContainerColor = AppColors.SurfaceMuted,
+                                                unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            ),
                                         )
                                     }
                                     Spacer(Modifier.height(8.dp))
                                     OutlinedTextField(
                                         value = motorSerialText,
                                         onValueChange = { motorSerialText = it },
-                                        label = { Text("Motor Serial Number") },
+                                        label = { Text("Motor Serial Number (optional)") },
                                         placeholder = { Text("Enter serial number manually") },
                                         singleLine = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("report_serial_input"),
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            unfocusedBorderColor = AppColors.Border,
+                                            focusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedContainerColor = AppColors.SurfaceMuted,
+                                        ),
                                     )
                                     selectedEquipment?.takeIf { it.quickSpecSummary.isNotBlank() }?.let { eq ->
-                                        Spacer(Modifier.height(5.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Outlined.Info, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(13.dp))
-                                            Spacer(Modifier.width(4.dp))
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(AppColors.PrimarySoft)
+                                                .border(1.dp, AppColors.Primary.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Outlined.Info, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
                                                 text = eq.quickSpecSummary,
+                                                fontFamily = MonoFontFamily,
                                                 fontSize = 11.sp,
                                                 color = AppColors.Primary,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.Bold,
                                             )
                                         }
                                     }
 
-                                    Spacer(Modifier.height(14.dp))
-                                    Text(
-                                        text = "Work Type Category",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppColors.TextMuted,
+                                    Spacer(Modifier.height(16.dp))
+                                    FormSectionHeader(
+                                        step = "02",
+                                        title = "Work Category & Details",
+                                        icon = Icons.Outlined.Description,
                                     )
-                                    Spacer(Modifier.height(6.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     ExposedDropdownMenuBox(
                                         expanded = workTypeDropdownExpanded,
                                         onExpandedChange = { workTypeDropdownExpanded = !workTypeDropdownExpanded },
@@ -633,7 +770,7 @@ fun DailyReportsScreen(
                                             onValueChange = {},
                                             readOnly = true,
                                             leadingIcon = {
-                                                Icon(selectedWorkType.icon, contentDescription = null, tint = selectedWorkType.color, modifier = Modifier.size(18.dp))
+                                                Icon(selectedWorkType.icon, contentDescription = null, tint = selectedWorkType.color, modifier = Modifier.size(19.dp))
                                             },
                                             trailingIcon = {
                                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = workTypeDropdownExpanded)
@@ -641,8 +778,14 @@ fun DailyReportsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                unfocusedBorderColor = selectedWorkType.color.copy(alpha = 0.4f),
+                                                focusedBorderColor = selectedWorkType.color,
+                                                unfocusedContainerColor = selectedWorkType.color.copy(alpha = 0.05f),
+                                                focusedContainerColor = selectedWorkType.color.copy(alpha = 0.05f),
+                                            ),
                                         )
                                         ExposedDropdownMenu(
                                             expanded = workTypeDropdownExpanded,
@@ -671,24 +814,22 @@ fun DailyReportsScreen(
                                         }
                                     }
 
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(10.dp))
                                     val detailsDir = detectLayoutDirection(detailsText)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "Work Details (English / Arabic)",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            text = "Maintenance details (English / العربية)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = AppColors.TextMuted,
                                         )
                                         Spacer(Modifier.weight(1f))
-                                        Text(
-                                            text = if (detailsDir == androidx.compose.ui.unit.LayoutDirection.Rtl) "RTL" else "LTR",
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AppColors.Primary,
+                                        TagChip(
+                                            text = if (detailsDir == LayoutDirection.Rtl) "RTL" else "LTR",
+                                            color = AppColors.PrimaryLight,
                                         )
                                     }
                                     Spacer(Modifier.height(6.dp))
@@ -702,25 +843,70 @@ fun DailyReportsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("report_details_input"),
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                unfocusedBorderColor = AppColors.Border,
+                                                focusedContainerColor = AppColors.SurfaceMuted,
+                                                unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            ),
                                         )
                                     }
 
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(16.dp))
+                                    FormSectionHeader(
+                                        step = "03",
+                                        title = "Attachments & Spare Parts",
+                                        icon = Icons.Outlined.Build,
+                                        trailing = {
+                                            TextButton(
+                                                onClick = { if (spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS) spareParts.add("") },
+                                                enabled = spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS,
+                                            ) {
+                                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(3.dp))
+                                                Text("Add Part", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
                                     OutlinedButton(
-                                        onClick = { attachmentLauncher.launch(arrayOf("image/*", "application/pdf", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
+                                        onClick = {
+                                            attachmentLauncher.launch(
+                                                arrayOf(
+                                                    "image/*",
+                                                    "application/pdf",
+                                                    "application/vnd.ms-excel",
+                                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                    "application/msword",
+                                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                                ),
+                                            )
+                                        },
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .height(48.dp)
                                             .testTag("add_attachments_button"),
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.3f)),
                                     ) {
-                                        Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Add attachments (${attachments.size}) — images / PDF / Excel / Word", fontSize = 12.sp)
+                                        Text(
+                                            "Attach files (${attachments.size}) — Photos / PDF / Excel / Word",
+                                            fontSize = 12.sp,
+                                            color = AppColors.Primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
                                     }
                                     attachments.forEachIndexed { idx, path ->
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 6.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(AppColors.SurfaceMuted)
+                                                .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                                .padding(start = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Icon(Icons.Outlined.InsertDriveFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.Primary)
@@ -733,32 +919,11 @@ fun DailyReportsScreen(
                                                 modifier = Modifier.weight(1f),
                                             )
                                             IconButton(onClick = { attachments.removeAt(idx) }) {
-                                                Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", tint = AppColors.ErrorText, modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
-
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Spare parts used (max 10)",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AppColors.TextMuted,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(
-                                            onClick = { if (spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS) spareParts.add("") },
-                                            enabled = spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS,
-                                        ) {
-                                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Add part", fontSize = 12.sp)
-                                        }
-                                    }
+                                    Spacer(Modifier.height(8.dp))
                                     spareParts.forEachIndexed { idx, value ->
                                         Row(
                                             modifier = Modifier
@@ -772,46 +937,63 @@ fun DailyReportsScreen(
                                                 label = { Text("Spare part ${idx + 1}") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(8.dp),
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    unfocusedBorderColor = AppColors.Border,
+                                                    focusedContainerColor = AppColors.SurfaceMuted,
+                                                    unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                ),
                                             )
                                             if (spareParts.size > 1) {
                                                 IconButton(onClick = { spareParts.removeAt(idx) }) {
-                                                    Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove part", tint = Color(0xFFDC2626))
+                                                    Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove part", tint = AppColors.ErrorText)
                                                 }
                                             }
                                         }
                                     }
 
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Signatures — Staff (${staffRows.size} / ${MaintenanceRepository.MAX_TECHS_PER_REPORT})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AppColors.TextMuted,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                if (staffRows.size < MaintenanceRepository.MAX_TECHS_PER_REPORT) {
-                                                    staffRows.add(StaffDraftRow())
-                                                } else {
-                                                    scope.launch { snackbarHostState.showSnackbar("Maximum 6 maintenance staff signatures per report.") }
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("add_staff_row_button"),
-                                        ) {
-                                            Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Add Person", fontSize = 12.sp)
-                                        }
-                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                    FormSectionHeader(
+                                        step = "04",
+                                        title = "Crew Signatures (${staffRows.size}/${MaintenanceRepository.MAX_TECHS_PER_REPORT})",
+                                        icon = Icons.Outlined.Groups,
+                                        trailing = {
+                                            TextButton(
+                                                onClick = {
+                                                    if (staffRows.size < MaintenanceRepository.MAX_TECHS_PER_REPORT) {
+                                                        staffRows.add(StaffDraftRow())
+                                                    } else {
+                                                        scope.launch { snackbarHostState.showSnackbar("Maximum 6 maintenance staff signatures per report.") }
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("add_staff_row_button"),
+                                            ) {
+                                                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Add Crew", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
 
                                     staffRows.forEachIndexed { idx, row ->
-                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(AppColors.SurfaceMuted)
+                                                .border(
+                                                    1.dp,
+                                                    when {
+                                                        row.matchedEmployee != null -> AppColors.SuccessBorder.copy(alpha = 0.55f)
+                                                        row.notFound -> AppColors.ErrorBorder
+                                                        else -> AppColors.BorderSubtle
+                                                    },
+                                                    RoundedCornerShape(12.dp),
+                                                )
+                                                .padding(10.dp),
+                                        ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -827,8 +1009,12 @@ fun DailyReportsScreen(
                                                     },
                                                     label = { Text("Code #${idx + 1}") },
                                                     singleLine = true,
-                                                    modifier = Modifier.width(108.dp),
+                                                    modifier = Modifier.width(106.dp),
                                                     shape = RoundedCornerShape(10.dp),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedContainerColor = AppColors.Surface,
+                                                        unfocusedContainerColor = AppColors.Surface,
+                                                    ),
                                                 )
                                                 Row(
                                                     modifier = Modifier
@@ -838,19 +1024,10 @@ fun DailyReportsScreen(
                                                             when {
                                                                 row.matchedEmployee != null -> AppColors.SuccessBg
                                                                 row.notFound -> AppColors.ErrorBg
-                                                                else -> AppColors.Background
+                                                                else -> AppColors.Surface
                                                             },
                                                         )
-                                                        .border(
-                                                            1.dp,
-                                                            when {
-                                                                row.matchedEmployee != null -> AppColors.SuccessBorder
-                                                                row.notFound -> Color(0xFFFCA5A5)
-                                                                else -> AppColors.Border
-                                                            },
-                                                            RoundedCornerShape(10.dp),
-                                                        )
-                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Column(modifier = Modifier.weight(1f)) {
@@ -879,75 +1056,62 @@ fun DailyReportsScreen(
                                                 }
                                                 if (staffRows.size > 1) {
                                                     IconButton(onClick = { staffRows.removeAt(idx) }) {
-                                                        Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove staff", tint = Color(0xFFDC2626), modifier = Modifier.size(20.dp))
+                                                        Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove staff", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
                                                     }
                                                 }
                                             }
-                                            // Per-technician performance slider (stored with report, not printed in PDF)
                                             if (row.matchedEmployee != null) {
-                                                Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                                    Row(modifier = Modifier.fillMaxWidth()) {
-                                                        Text("Performance Score (internal)", fontSize = 10.5.sp, color = AppColors.TextMuted)
-                                                        Spacer(Modifier.weight(1f))
-                                                        Text("${row.performanceScore.roundToInt()}%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
-                                                    }
-                                                    Slider(
-                                                        value = row.performanceScore,
-                                                        onValueChange = { row.performanceScore = it },
-                                                        valueRange = 0f..100f,
-                                                        steps = 19,
+                                                Spacer(Modifier.height(6.dp))
+                                                ComplianceSlider("Performance Score (internal)", row.performanceScore) { row.performanceScore = it }
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { row.showCompliance = !row.showCompliance }
+                                                        .padding(vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        "Safety / Instructions / Housekeeping",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AppColors.Primary,
+                                                        modifier = Modifier.weight(1f),
                                                     )
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clickable { row.showCompliance = !row.showCompliance }
-                                                            .padding(vertical = 4.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Text(
-                                                            "Individual compliance ratings (Safety/Instructions/Housekeeping)",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = AppColors.Primary,
-                                                            modifier = Modifier.weight(1f),
-                                                        )
-                                                        Icon(
-                                                            if (row.showCompliance) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp),
-                                                            tint = AppColors.TextMuted,
-                                                        )
-                                                    }
-                                                    AnimatedVisibility(visible = row.showCompliance) {
-                                                        Column {
-                                                            ComplianceSlider("Safety procedure compliance", row.safetyScore) { row.safetyScore = it }
-                                                            ComplianceSlider("Supervisor instructions compliance", row.instructionScore) { row.instructionScore = it }
-                                                            ComplianceSlider("Housekeeping after work", row.housekeepingScore) { row.housekeepingScore = it }
-                                                        }
+                                                    Icon(
+                                                        if (row.showCompliance) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp),
+                                                        tint = AppColors.TextMuted,
+                                                    )
+                                                }
+                                                AnimatedVisibility(visible = row.showCompliance) {
+                                                    Column {
+                                                        ComplianceSlider("Safety compliance", row.safetyScore) { row.safetyScore = it }
+                                                        ComplianceSlider("Supervisor instructions", row.instructionScore) { row.instructionScore = it }
+                                                        ComplianceSlider("Housekeeping", row.housekeepingScore) { row.housekeepingScore = it }
                                                     }
                                                 }
                                             }
-                                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = AppColors.Border)
                                         }
                                     }
 
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(14.dp))
                                     Button(
                                         onClick = { saveReport() },
                                         enabled = !saving,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
+                                            .height(52.dp)
                                             .testTag("save_report_button"),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
                                         ),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                     ) {
                                         if (saving) {
                                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                                         } else {
-                                            Icon(if (editingReportId != null) Icons.Outlined.Check else Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(if (editingReportId != null) Icons.Outlined.Check else Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(19.dp))
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
@@ -962,27 +1126,37 @@ fun DailyReportsScreen(
                     }
                 }
 
-                // Archived Header
+                // Archived Section Header
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Archived on $dateKey (${dailyReports.size})",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.TextDark,
-                        )
-                        Spacer(Modifier.weight(1f))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Archived Reports",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.TextDark,
+                            )
+                            Text(
+                                text = "$dateKey • ${dailyReports.size} logged entries",
+                                fontFamily = MonoFontFamily,
+                                fontSize = 11.sp,
+                                color = AppColors.TextMuted,
+                            )
+                        }
                         if (dailyReports.isNotEmpty()) {
                             FilledTonalButton(
                                 onClick = { exportDailyPdf() },
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = AppColors.WhatsApp.copy(alpha = 0.14f),
-                                    contentColor = AppColors.WhatsApp,
+                                    contentColor = AppColors.WhatsAppDark,
                                 ),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(48.dp),
                             ) {
                                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -994,7 +1168,7 @@ fun DailyReportsScreen(
 
                 if (loading) {
                     item {
-                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = AppColors.Primary)
                         }
                     }
@@ -1002,8 +1176,8 @@ fun DailyReportsScreen(
                     item {
                         EmptyStateCard(
                             icon = Icons.Outlined.Assignment,
-                            title = "No Reports Yet for $dateKey",
-                            subtitle = "Fill out the form above to archive maintenance reports for this date.",
+                            title = "No Reports Archived for $dateKey",
+                            subtitle = "Use the form above to log equipment maintenance, attach photos, assign technicians, and export a branded PDF.",
                         )
                     }
                 } else {
@@ -1016,7 +1190,7 @@ fun DailyReportsScreen(
                     }
                 }
 
-                item { Spacer(Modifier.height(12.dp)) }
+                item { Spacer(Modifier.height(10.dp)) }
             }
         }
     }
@@ -1052,7 +1226,7 @@ fun DailyReportsScreen(
     deleteCandidate?.let { report ->
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
-            title = { Text("Delete Report?") },
+            title = { Text("Delete Report?", fontWeight = FontWeight.Bold) },
             text = { Text("Delete Report #${report.dailySeq} (${report.equipmentTag}) from ${report.reportDate}?") },
             confirmButton = {
                 Button(
@@ -1065,7 +1239,8 @@ fun DailyReportsScreen(
                             onDataChanged()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.ErrorText),
+                    shape = RoundedCornerShape(10.dp),
                 ) { Text("Delete") }
             },
             dismissButton = {
@@ -1093,8 +1268,27 @@ fun DailyReportsScreen(
 @Composable
 private fun ComplianceSlider(label: String, value: Float, onChanged: (Float) -> Unit) {
     Column {
-        Text("$label: ${value.roundToInt()}%", fontSize = 11.sp, color = AppColors.TextDark)
-        Slider(value = value, onValueChange = onChanged, valueRange = 0f..100f, steps = 19)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
+            TagChip(
+                text = "${value.roundToInt()}%",
+                color = if (value >= 80f) AppColors.SuccessText else if (value >= 50f) AppColors.WarningText else AppColors.ErrorText,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onChanged,
+            valueRange = 0f..100f,
+            steps = 19,
+            colors = SliderDefaults.colors(
+                thumbColor = AppColors.Primary,
+                activeTrackColor = AppColors.Primary,
+                inactiveTrackColor = AppColors.Border,
+            ),
+        )
     }
 }
 
@@ -1106,89 +1300,170 @@ private fun DailyReportCard(
     onDelete: () -> Unit,
 ) {
     val dir = detectLayoutDirection(report.workDetails)
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.Surface,
-        border = BorderStroke(1.dp, AppColors.Border),
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+    SectionCard(stripeColor = report.workType.color) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    text = "#${report.dailySeq}",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(AppColors.Primary)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AppColors.PrimaryDeep)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "#${report.dailySeq}",
+                        fontFamily = MonoFontFamily,
+                        color = AppColors.AccentGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(report.equipmentTag, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
-                    Text(report.equipmentName, fontSize = 12.5.sp, color = AppColors.TextMuted)
+                    TagChip(text = report.equipmentTag)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        report.equipmentName,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AppColors.TextDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+                Spacer(Modifier.width(6.dp))
                 WorkTypeBadge(workType = report.workType, compact = true)
             }
+
             if (report.motorSerialNumber.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text("S/N: ${report.motorSerialNumber}", fontSize = 11.sp, color = AppColors.TextMuted, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "S/N: ${report.motorSerialNumber}",
+                    fontFamily = MonoFontFamily,
+                    fontSize = 10.5.sp,
+                    color = AppColors.TextMuted,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
-            Spacer(Modifier.height(8.dp))
+
+            Spacer(Modifier.height(10.dp))
             CompositionLocalProvider(LocalLayoutDirection provides dir) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AppColors.Background)
-                        .padding(10.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AppColors.SurfaceMuted)
+                        .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
+                        .padding(11.dp),
                 ) {
                     Text(report.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
                 }
             }
-            if (report.spareParts.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text("Spare parts: ${report.spareParts.joinToString(", ")}", fontSize = 11.sp, color = AppColors.TextMuted)
+
+            if (report.spareParts.isNotEmpty() || report.attachments.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (report.spareParts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AppColors.AccentSoft)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Build, contentDescription = null, tint = AppColors.WarningText, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                report.spareParts.joinToString(", "),
+                                fontSize = 10.5.sp,
+                                color = AppColors.WarningText,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (report.attachments.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AppColors.PrimarySoft)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                "${report.attachments.size} file(s)",
+                                fontSize = 10.5.sp,
+                                color = AppColors.Primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
             }
-            if (report.attachments.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text("${report.attachments.size} attachment(s)", fontSize = 11.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(8.dp))
+
+            Spacer(Modifier.height(9.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 report.technicians.forEach { t ->
-                    Text(
-                        text = "[${t.codeNo}] ${t.name}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.TextDark,
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(AppColors.Primary.copy(alpha = 0.06f))
+                            .background(AppColors.PrimarySoft.copy(alpha = 0.7f))
                             .border(1.dp, AppColors.Border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = t.codeNo,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.Primary,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = t.name,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.TextDark,
+                        )
+                    }
                 }
             }
+
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(color = AppColors.BorderSubtle)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onEdit) {
+                TextButton(
+                    onClick = onEdit,
+                    modifier = Modifier.height(48.dp),
+                ) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Edit", fontSize = 12.sp)
+                    Text("Edit", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFB91C1C))) {
+                TextButton(
+                    onClick = onDelete,
+                    colors = ButtonDefaults.textButtonColors(contentColor = AppColors.ErrorText),
+                    modifier = Modifier.height(48.dp),
+                ) {
                     Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Delete", fontSize = 12.sp)
+                    Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

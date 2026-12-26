@@ -1,6 +1,8 @@
 package com.example.report.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +22,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -41,10 +48,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.report.data.model.EquipmentItem
@@ -53,26 +62,38 @@ import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
+import com.example.report.ui.components.SectionCard
+import com.example.report.ui.components.StatTile
+import com.example.report.ui.components.TagChip
 import com.example.report.ui.theme.AppColors
+import com.example.report.ui.theme.MonoFontFamily
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private fun lubricationDueStatus(record: LubricationRecord): Pair<String, Boolean> {
-    if (record.lastGreaseAt.isBlank()) return "لم يسجل تشحيم سابق" to false
+private data class LubeStatus(
+    val text: String,
+    val isAlert: Boolean,
+    val progress: Float,
+)
+
+private fun lubricationDueStatus(record: LubricationRecord): LubeStatus {
+    if (record.lastGreaseAt.isBlank()) return LubeStatus("لم يسجل تشحيم سابق", false, 0f)
     val parsers = listOf(
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US),
     )
     val lastMillis = parsers.firstNotNullOfOrNull { p ->
         try { p.parse(record.lastGreaseAt)?.time } catch (_: Exception) { null }
-    } ?: return "تاريخ غير صالح" to false
-    val dueMillis = lastMillis + (record.intervalHours * 3600_000.0).toLong()
-    val remainingHours = (dueMillis - System.currentTimeMillis()) / 3600_000.0
+    } ?: return LubeStatus("تاريخ غير صالح", false, 0f)
+    val intervalMs = (record.intervalHours * 3600_000.0).toLong().coerceAtLeast(1L)
+    val elapsedMs = (System.currentTimeMillis() - lastMillis).coerceAtLeast(0L)
+    val progress = (elapsedMs.toFloat() / intervalMs.toFloat()).coerceIn(0f, 1f)
+    val remainingHours = ((lastMillis + intervalMs) - System.currentTimeMillis()) / 3600_000.0
     return when {
-        remainingHours < 0 -> String.format(Locale.US, "متأخر %.1f ساعة", -remainingHours) to true
-        remainingHours <= 8 -> String.format(Locale.US, "تنبيه: متبقي %.1f ساعة", remainingHours) to true
-        else -> String.format(Locale.US, "متبقي %.1f ساعة", remainingHours) to false
+        remainingHours < 0 -> LubeStatus(String.format(Locale.US, "متأخر %.1f ساعة", -remainingHours), true, 1f)
+        remainingHours <= 8 -> LubeStatus(String.format(Locale.US, "تنبيه: متبقي %.1f ساعة", remainingHours), true, progress)
+        else -> LubeStatus(String.format(Locale.US, "متبقي %.1f ساعة", remainingHours), false, progress)
     }
 }
 
@@ -109,13 +130,16 @@ fun LubricationScreen(
 
     LaunchedEffect(Unit) { loadRecords() }
 
+    val alertCount = remember(records) { records.count { lubricationDueStatus(it).isAlert } }
+    val okCount = remember(records, alertCount) { (records.size - alertCount).coerceAtLeast(0) }
+
     Scaffold(
         containerColor = AppColors.Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             BrandedTopBar(
                 title = "Lubrication Management",
-                subtitle = "Bearing grease intervals & 8h alerts",
+                subtitle = "Bearing grease intervals & 8h overdue alerts",
                 showLogo = false,
             )
         },
@@ -133,15 +157,39 @@ fun LubricationScreen(
                 contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Summary tiles
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.Surface,
-                        border = BorderStroke(1.dp, AppColors.Border),
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatTile(
+                            label = "Registered",
+                            value = "${records.size}/${MaintenanceRepository.MAX_LUBRICATION_MOTORS}",
+                            icon = Icons.Outlined.WaterDrop,
+                            color = AppColors.Primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatTile(
+                            label = "Alerts (≤8h)",
+                            value = "$alertCount",
+                            icon = Icons.Outlined.WarningAmber,
+                            color = if (alertCount > 0) AppColors.ErrorText else AppColors.TextMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatTile(
+                            label = "On Track",
+                            value = "$okCount",
+                            icon = Icons.Outlined.CheckCircle,
+                            color = AppColors.WhatsAppDark,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // Setup Form Card
+                item {
+                    SectionCard(stripeColor = AppColors.InfoTeal) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             OutlinedTextField(
                                 value = tagQuery,
@@ -161,27 +209,60 @@ fun LubricationScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("lubrication_tag_input"),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.SurfaceMuted,
+                                    unfocusedContainerColor = AppColors.SurfaceMuted,
+                                    unfocusedBorderColor = AppColors.Border,
+                                ),
                             )
 
                             selectedEquipment?.let { eq ->
-                                Text(eq.description, fontWeight = FontWeight.Bold, color = AppColors.Primary, fontSize = 14.sp)
-                                OutlinedTextField(
-                                    value = frontBearing,
-                                    onValueChange = { frontBearing = it },
-                                    label = { Text("Front bearing number (DE)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                )
-                                OutlinedTextField(
-                                    value = rearBearing,
-                                    onValueChange = { rearBearing = it },
-                                    label = { Text("Rear bearing number (NDE)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AppColors.PrimarySoft)
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TagChip(text = eq.tag)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        eq.description,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.PrimaryDeep,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = frontBearing,
+                                        onValueChange = { frontBearing = it },
+                                        label = { Text("DE Bearing") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedContainerColor = AppColors.SurfaceMuted,
+                                        ),
+                                    )
+                                    OutlinedTextField(
+                                        value = rearBearing,
+                                        onValueChange = { rearBearing = it },
+                                        label = { Text("NDE Bearing") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedContainerColor = AppColors.SurfaceMuted,
+                                        ),
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = intervalHoursText,
                                     onValueChange = { intervalHoursText = it },
@@ -189,16 +270,49 @@ fun LubricationScreen(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                    ),
                                 )
                                 currentRecord?.let { rec ->
-                                    val (dueMsg, isAlert) = lubricationDueStatus(rec)
-                                    Text(
-                                        text = "Last lubrication: ${rec.lastGreaseAt.ifBlank { "Never" }}\n$dueMsg",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
-                                        color = if (isAlert) Color(0xFFDC2626) else AppColors.Primary,
-                                    )
+                                    val status = lubricationDueStatus(rec)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (status.isAlert) AppColors.ErrorBg else AppColors.SuccessBg)
+                                            .border(
+                                                1.dp,
+                                                if (status.isAlert) AppColors.ErrorBorder else AppColors.SuccessBorder,
+                                                RoundedCornerShape(12.dp),
+                                            )
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "Last lubrication: ${rec.lastGreaseAt.ifBlank { "Never" }}",
+                                            fontFamily = MonoFontFamily,
+                                            fontSize = 11.sp,
+                                            color = AppColors.TextSecondary,
+                                        )
+                                        Text(
+                                            text = status.text,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = if (status.isAlert) AppColors.ErrorText else AppColors.SuccessText,
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { status.progress },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(4.dp)),
+                                            color = if (status.isAlert) AppColors.ErrorText else AppColors.WhatsApp,
+                                            trackColor = Color.White,
+                                        )
+                                    }
                                 }
                                 Button(
                                     onClick = {
@@ -231,8 +345,10 @@ fun LubricationScreen(
                                         .fillMaxWidth()
                                         .height(48.dp)
                                         .testTag("save_lubrication_button"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
+                                    Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text("Save lubrication setup", fontWeight = FontWeight.Bold)
                                 }
                                 if (currentRecord != null) {
@@ -249,11 +365,13 @@ fun LubricationScreen(
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("confirm_lubrication_button"),
-                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, AppColors.WhatsApp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.WhatsAppDark),
+                                        shape = RoundedCornerShape(12.dp),
                                     ) {
                                         Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Confirm lubrication completed")
+                                        Text("Confirm lubrication completed", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -265,7 +383,7 @@ fun LubricationScreen(
                     Text(
                         text = "Registered motors (${records.size} / ${MaintenanceRepository.MAX_LUBRICATION_MOTORS})",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         color = AppColors.TextDark,
                     )
                 }
@@ -275,45 +393,69 @@ fun LubricationScreen(
                         EmptyStateCard(
                             icon = Icons.Outlined.WaterDrop,
                             title = "No Motors Registered",
-                            subtitle = "Search for a motor tag above to configure bearing numbers and lubrication intervals.",
+                            subtitle = "Search for a motor tag above to configure DE/NDE bearing numbers and lubrication intervals with 8-hour overdue alerts.",
                         )
                     }
                 } else {
                     items(records, key = { it.tag }) { rec ->
-                        val (dueText, isAlert) = lubricationDueStatus(rec)
+                        val st = lubricationDueStatus(rec)
+                        val accent = if (st.isAlert) AppColors.ErrorText else AppColors.WhatsApp
                         Surface(
                             onClick = {
                                 tagQuery = rec.tag
                                 scope.launch { lookup(rec.tag) }
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = AppColors.Surface,
-                            border = BorderStroke(1.dp, if (isAlert) Color(0xFFFCA5A5) else AppColors.Border),
+                            border = BorderStroke(1.dp, if (st.isAlert) AppColors.ErrorBorder else AppColors.Border),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${rec.tag} — ${rec.equipmentName}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AppColors.Primary)
+                            Column(modifier = Modifier.padding(13.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TagChip(text = rec.tag)
+                                    Spacer(Modifier.weight(1f))
                                     Text(
-                                        "DE ${rec.bearingFront} | NDE ${rec.bearingRear} | ${rec.intervalHours} h",
-                                        fontSize = 11.5.sp,
-                                        color = AppColors.TextMuted,
+                                        text = st.text,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(accent.copy(alpha = 0.1f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = dueText,
-                                    fontSize = 11.sp,
+                                    rec.equipmentName,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isAlert) Color(0xFFDC2626) else AppColors.Primary,
+                                    fontSize = 13.5.sp,
+                                    color = AppColors.TextDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    "DE ${rec.bearingFront.ifBlank { "-" }}  |  NDE ${rec.bearingRear.ifBlank { "-" }}  |  ${rec.intervalHours} h",
+                                    fontFamily = MonoFontFamily,
+                                    fontSize = 10.5.sp,
+                                    color = AppColors.TextMuted,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { st.progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = accent,
+                                    trackColor = AppColors.SurfaceMuted,
                                 )
                             }
                         }
                     }
                 }
+
+                item { Spacer(Modifier.height(10.dp)) }
             }
         }
     }

@@ -1,12 +1,13 @@
 package com.example.report.ui.screens
 
-import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,21 +43,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,7 +77,9 @@ import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.ExcelImportService
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
+import com.example.report.ui.components.TagChip
 import com.example.report.ui.theme.AppColors
+import com.example.report.ui.theme.MonoFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,69 +202,87 @@ fun MasterDataScreen(
         }
     }
 
+    val subTabs = listOf(
+        "Staff (${employees.size})",
+        "Tags (${equipmentList.size})",
+        "Types (${categories.size})",
+    )
+
     Scaffold(
         containerColor = AppColors.Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column {
-                BrandedTopBar(
-                    title = "Master Data & Backup",
-                    subtitle = "${employees.size} Staff • ${equipmentList.size} Tags • $totalReports Reports",
-                    showLogo = false,
-                    actions = {
-                        Box {
-                            IconButton(
-                                onClick = { menuExpanded = true },
-                                modifier = Modifier.testTag("master_data_menu_button"),
+            BrandedTopBar(
+                title = "Master Data & Backup",
+                subtitle = "${employees.size} Staff • ${equipmentList.size} Tags • $totalReports Reports",
+                showLogo = false,
+                actions = {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("master_data_menu_button"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "Backup menu")
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Backup menu", tint = Color.White, modifier = Modifier.size(19.dp))
                             }
-                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Export JSON Backup") },
-                                    leadingIcon = { Icon(Icons.Outlined.Backup, contentDescription = null) },
-                                    onClick = { menuExpanded = false; exportBackup() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Restore JSON Backup") },
-                                    leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        restoreBackupLauncher.launch(arrayOf("application/json", "text/*"))
-                                    },
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Export JSON Backup") },
+                                leadingIcon = { Icon(Icons.Outlined.Backup, contentDescription = null) },
+                                onClick = { menuExpanded = false; exportBackup() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Restore JSON Backup") },
+                                leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    restoreBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                                },
+                            )
+                        }
+                    }
+                },
+                bottomContent = {
+                    // Sleek pill segmented selector embedded in header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        subTabs.forEachIndexed { idx, label ->
+                            val active = selectedSubTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) AppColors.AccentBright else Color.Transparent)
+                                    .clickable { selectedSubTab = idx },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) AppColors.PrimaryDeep else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
-                    },
-                )
-                TabRow(
-                    selectedTabIndex = selectedSubTab,
-                    containerColor = AppColors.Primary,
-                    contentColor = Color.White,
-                    indicator = { positions ->
-                        TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(positions[selectedSubTab]),
-                            color = AppColors.Accent,
-                        )
-                    },
-                ) {
-                    Tab(
-                        selected = selectedSubTab == 0,
-                        onClick = { selectedSubTab = 0 },
-                        text = { Text("Staff (${employees.size})", maxLines = 1) },
-                    )
-                    Tab(
-                        selected = selectedSubTab == 1,
-                        onClick = { selectedSubTab = 1 },
-                        text = { Text("Tags (${equipmentList.size})", maxLines = 1) },
-                    )
-                    Tab(
-                        selected = selectedSubTab == 2,
-                        onClick = { selectedSubTab = 2 },
-                        text = { Text("Categories (${categories.size})", maxLines = 1) },
-                    )
-                }
-            }
+                    }
+                },
+            )
         },
     ) { innerPadding ->
         Box(
@@ -296,55 +314,74 @@ fun MasterDataScreen(
                                 OutlinedButton(
                                     onClick = { importEmpLauncher.launch(arrayOf("*/*")) },
                                     modifier = Modifier.weight(1f).height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, AppColors.Border),
                                 ) {
-                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Import Excel/CSV", fontSize = 12.5.sp)
+                                    Text("Import Excel/CSV", fontSize = 12.5.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold)
                                 }
                                 Button(
                                     onClick = { empDialogState = true to null },
                                     modifier = Modifier.height(48.dp).testTag("add_employee_button"),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Add")
+                                    Text("Add", fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedTextField(
                                 value = empQuery,
                                 onValueChange = { empQuery = it },
                                 placeholder = { Text("Search employee code, SAP, name...") },
-                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = AppColors.Primary) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.Surface,
+                                    unfocusedContainerColor = AppColors.Surface,
+                                    unfocusedBorderColor = AppColors.Border,
+                                ),
                             )
                         }
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             items(filtered, key = { it.codeNo }) { emp ->
                                 var itemMenu by remember { mutableStateOf(false) }
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = AppColors.Surface,
                                     border = BorderStroke(1.dp, AppColors.Border),
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Box(
-                                            modifier = Modifier.size(38.dp).clip(CircleShape).background(AppColors.Primary.copy(alpha = 0.1f)),
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(AppColors.PrimarySoft)
+                                                .border(1.dp, AppColors.Primary.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text(emp.codeNo, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+                                            Text(
+                                                emp.codeNo,
+                                                fontFamily = MonoFontFamily,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AppColors.Primary,
+                                                maxLines = 1,
+                                            )
                                         }
-                                        Spacer(Modifier.width(10.dp))
+                                        Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(emp.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                            Text(emp.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AppColors.TextDark)
                                             val sub = listOfNotNull(
                                                 emp.jobTitle.takeIf { it.isNotBlank() },
                                                 emp.sapNo.takeIf { it.isNotBlank() }?.let { "SAP: $it" },
@@ -354,11 +391,11 @@ fun MasterDataScreen(
                                         }
                                         Box {
                                             IconButton(onClick = { itemMenu = true }) {
-                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Employee options")
+                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Employee options", tint = AppColors.TextMuted)
                                             }
                                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
                                                 DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; empDialogState = true to emp })
-                                                DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                                                DropdownMenuItem(text = { Text("Delete", color = AppColors.ErrorText) }, onClick = {
                                                     itemMenu = false
                                                     scope.launch {
                                                         repository.deleteEmployee(emp.codeNo)
@@ -388,60 +425,69 @@ fun MasterDataScreen(
                                 OutlinedButton(
                                     onClick = { importEqLauncher.launch(arrayOf("*/*")) },
                                     modifier = Modifier.weight(1f).height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, AppColors.Border),
                                 ) {
-                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Import Excel/CSV", fontSize = 12.5.sp)
+                                    Text("Import Excel/CSV", fontSize = 12.5.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold)
                                 }
                                 Button(
                                     onClick = { eqDialogState = true to null },
                                     modifier = Modifier.height(48.dp).testTag("add_equipment_button"),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Add Tag")
+                                    Text("Add Tag", fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedTextField(
                                 value = eqQuery,
                                 onValueChange = { eqQuery = it },
                                 placeholder = { Text("Search equipment tag, description, make...") },
-                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = AppColors.Primary) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.Surface,
+                                    unfocusedContainerColor = AppColors.Surface,
+                                    unfocusedBorderColor = AppColors.Border,
+                                ),
                             )
                         }
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             items(filtered, key = { it.tag }) { eq ->
                                 var itemMenu by remember { mutableStateOf(false) }
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = AppColors.Surface,
                                     border = BorderStroke(1.dp, AppColors.Border),
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 11.dp, bottom = 11.dp, end = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(eq.tag, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AppColors.Primary)
-                                            Text(eq.description, fontSize = 12.5.sp, color = AppColors.TextDark)
+                                            TagChip(text = eq.tag)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(eq.description, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextDark)
                                             if (eq.quickSpecSummary.isNotBlank()) {
-                                                Text(eq.quickSpecSummary, fontSize = 10.5.sp, color = AppColors.TextMuted)
+                                                Text(eq.quickSpecSummary, fontFamily = MonoFontFamily, fontSize = 10.sp, color = AppColors.TextMuted)
                                             }
                                         }
                                         Box {
                                             IconButton(onClick = { itemMenu = true }) {
-                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Equipment options")
+                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Equipment options", tint = AppColors.TextMuted)
                                             }
                                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
                                                 DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; eqDialogState = true to eq })
-                                                DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                                                DropdownMenuItem(text = { Text("Delete", color = AppColors.ErrorText) }, onClick = {
                                                     itemMenu = false
                                                     scope.launch {
                                                         repository.deleteEquipment(eq.tag)
@@ -469,19 +515,25 @@ fun MasterDataScreen(
                             Button(
                                 onClick = { catDialogState = true to null },
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_category_button"),
+                                shape = RoundedCornerShape(12.dp),
                             ) {
                                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Add Work Category")
+                                Text("Add Work Category", fontWeight = FontWeight.Bold)
                             }
                             OutlinedTextField(
                                 value = catQuery,
                                 onValueChange = { catQuery = it },
                                 placeholder = { Text("Search categories...") },
-                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = AppColors.Primary) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.Surface,
+                                    unfocusedContainerColor = AppColors.Surface,
+                                    unfocusedBorderColor = AppColors.Border,
+                                ),
                             )
                             Text(
                                 "Categories marked inactive remain in historical records and are not deleted.",
@@ -492,37 +544,56 @@ fun MasterDataScreen(
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             items(filtered, key = { it.id }) { cat ->
                                 var itemMenu by remember { mutableStateOf(false) }
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = AppColors.Surface,
                                     border = BorderStroke(1.dp, AppColors.Border),
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 11.dp, bottom = 11.dp, end = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            Icons.Outlined.Category,
-                                            contentDescription = null,
-                                            tint = if (cat.isActive) AppColors.Primary else AppColors.TextMuted,
-                                        )
-                                        Spacer(Modifier.width(10.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (cat.isActive) AppColors.PrimarySoft else AppColors.SurfaceMuted),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Category,
+                                                contentDescription = null,
+                                                tint = if (cat.isActive) AppColors.Primary else AppColors.TextMuted,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(cat.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                            Text(cat.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AppColors.TextDark)
                                             if (cat.description.isNotBlank()) Text(cat.description, fontSize = 12.sp, color = AppColors.TextMuted)
                                         }
+                                        Text(
+                                            text = if (cat.isActive) "Active" else "Inactive",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (cat.isActive) AppColors.SuccessText else AppColors.TextMuted,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (cat.isActive) AppColors.SuccessBg else AppColors.SurfaceMuted)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
                                         Box {
                                             IconButton(onClick = { itemMenu = true }) {
-                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Category options")
+                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Category options", tint = AppColors.TextMuted)
                                             }
                                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
                                                 DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; catDialogState = true to cat })
                                                 DropdownMenuItem(
-                                                    text = { Text(if (cat.isActive) "Deactivate" else "Deactivate (already inactive)") },
+                                                    text = { Text(if (cat.isActive) "Deactivate" else "Already inactive") },
                                                     onClick = {
                                                         itemMenu = false
                                                         scope.launch {
@@ -552,26 +623,29 @@ fun MasterDataScreen(
         var area by remember(existing) { mutableStateOf(existing?.area.orEmpty()) }
         AlertDialog(
             onDismissRequest = { empDialogState = false to null },
-            title = { Text(if (existing == null) "Add Employee" else "Edit Employee") },
+            title = { Text(if (existing == null) "Add Employee" else "Edit Employee", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(code, { code = it }, label = { Text("Code No. *") }, enabled = existing == null, singleLine = true)
-                    OutlinedTextField(sap, { sap = it }, label = { Text("SAP No.") }, singleLine = true)
-                    OutlinedTextField(name, { name = it }, label = { Text("Full Name *") }, singleLine = true)
-                    OutlinedTextField(title, { title = it }, label = { Text("Job Title") }, singleLine = true)
-                    OutlinedTextField(area, { area = it }, label = { Text("Area / Shift") }, singleLine = true)
+                    OutlinedTextField(code, { code = it }, label = { Text("Code No. *") }, enabled = existing == null, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(sap, { sap = it }, label = { Text("SAP No.") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(name, { name = it }, label = { Text("Full Name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(title, { title = it }, label = { Text("Job Title") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(area, { area = it }, label = { Text("Area / Shift") }, singleLine = true, shape = RoundedCornerShape(10.dp))
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (code.isNotBlank() && name.isNotBlank()) {
-                        scope.launch {
-                            repository.upsertEmployee(Employee(code.trim(), sap.trim(), name.trim(), title.trim(), area.trim()))
-                            onMasterDataUpdated()
+                Button(
+                    onClick = {
+                        if (code.isNotBlank() && name.isNotBlank()) {
+                            scope.launch {
+                                repository.upsertEmployee(Employee(code.trim(), sap.trim(), name.trim(), title.trim(), area.trim()))
+                                onMasterDataUpdated()
+                            }
                         }
-                    }
-                    empDialogState = false to null
-                }) { Text("Save") }
+                        empDialogState = false to null
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { empDialogState = false to null }) { Text("Cancel") } },
         )
@@ -589,46 +663,49 @@ fun MasterDataScreen(
         var nde by remember(existing) { mutableStateOf(existing?.bearingNde.orEmpty()) }
         AlertDialog(
             onDismissRequest = { eqDialogState = false to null },
-            title = { Text(if (existing == null) "Add Equipment Tag" else "Edit Equipment") },
+            title = { Text(if (existing == null) "Add Equipment Tag" else "Edit Equipment", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(tag, { tag = it }, label = { Text("Tag No. *") }, enabled = existing == null, singleLine = true)
-                    OutlinedTextField(desc, { desc = it }, label = { Text("Equipment Name *") }, singleLine = true)
+                    OutlinedTextField(tag, { tag = it }, label = { Text("Tag No. *") }, enabled = existing == null, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(desc, { desc = it }, label = { Text("Equipment Name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(kw, { kw = it }, label = { Text("Power kW") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(volt, { volt = it }, label = { Text("Voltage V") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(kw, { kw = it }, label = { Text("Power kW") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
+                        OutlinedTextField(volt, { volt = it }, label = { Text("Voltage V") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(rpm, { rpm = it }, label = { Text("RPM") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(make, { make = it }, label = { Text("Make") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(rpm, { rpm = it }, label = { Text("RPM") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
+                        OutlinedTextField(make, { make = it }, label = { Text("Make") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(de, { de = it }, label = { Text("DE Bearing") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(nde, { nde = it }, label = { Text("NDE Bearing") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(de, { de = it }, label = { Text("DE Bearing") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
+                        OutlinedTextField(nde, { nde = it }, label = { Text("NDE Bearing") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (tag.isNotBlank()) {
-                        scope.launch {
-                            repository.upsertEquipment(
-                                EquipmentItem(
-                                    tag = tag.trim(),
-                                    description = desc.trim(),
-                                    kw = kw.trim(),
-                                    voltage = volt.trim(),
-                                    rpm = rpm.trim(),
-                                    make = make.trim(),
-                                    bearingDe = de.trim(),
-                                    bearingNde = nde.trim(),
-                                ),
-                            )
-                            onMasterDataUpdated()
+                Button(
+                    onClick = {
+                        if (tag.isNotBlank()) {
+                            scope.launch {
+                                repository.upsertEquipment(
+                                    EquipmentItem(
+                                        tag = tag.trim(),
+                                        description = desc.trim(),
+                                        kw = kw.trim(),
+                                        voltage = volt.trim(),
+                                        rpm = rpm.trim(),
+                                        make = make.trim(),
+                                        bearingDe = de.trim(),
+                                        bearingNde = nde.trim(),
+                                    ),
+                                )
+                                onMasterDataUpdated()
+                            }
                         }
-                    }
-                    eqDialogState = false to null
-                }) { Text("Save") }
+                        eqDialogState = false to null
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { eqDialogState = false to null }) { Text("Cancel") } },
         )
@@ -641,11 +718,11 @@ fun MasterDataScreen(
         var active by remember(existing) { mutableStateOf(existing?.isActive ?: true) }
         AlertDialog(
             onDismissRequest = { catDialogState = false to null },
-            title = { Text(if (existing == null) "Add Work Category" else "Edit Work Category") },
+            title = { Text(if (existing == null) "Add Work Category" else "Edit Work Category", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Category name *") }, singleLine = true)
-                    OutlinedTextField(desc, { desc = it }, label = { Text("Description / Arabic name") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, label = { Text("Category name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(desc, { desc = it }, label = { Text("Description / Arabic name") }, singleLine = true, shape = RoundedCornerShape(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Active", modifier = Modifier.weight(1f))
                         Switch(checked = active, onCheckedChange = { active = it })
@@ -653,19 +730,23 @@ fun MasterDataScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (name.isNotBlank()) {
-                        scope.launch {
-                            try {
-                                repository.saveWorkCategory(existing?.id, name, desc, active)
-                                loadMeta()
-                            } catch (e: Exception) {
-                                snackbarHostState.showSnackbar("Could not save category: ${e.message}")
+                Button(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            scope.launch {
+                                try {
+                                    repository.saveWorkCategory(existing?.id, name, desc, active)
+                                    loadMeta()
+                                } catch (e: Exception) {
+                                    snackbarHostState.showSnackbar("Could not save category: ${e.message}")
+                                }
                             }
                         }
-                    }
-                    catDialogState = false to null
-                }) { Text("Save") }
+                        catDialogState = false to null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary),
+                    shape = RoundedCornerShape(10.dp),
+                ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { catDialogState = false to null }) { Text("Cancel") } },
         )

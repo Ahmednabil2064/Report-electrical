@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
@@ -55,6 +54,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +62,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -98,12 +99,17 @@ import com.example.report.data.model.detectLayoutDirection
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
+import com.example.report.ui.components.CircularGauge
 import com.example.report.ui.components.EmployeePickerSheet
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.PdfActionsSheet
+import com.example.report.ui.components.SectionCard
 import com.example.report.ui.components.StatTile
+import com.example.report.ui.components.TagChip
 import com.example.report.ui.components.WorkTypeBadge
 import com.example.report.ui.theme.AppColors
+import com.example.report.ui.theme.DisplayFontFamily
+import com.example.report.ui.theme.MonoFontFamily
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -274,14 +280,27 @@ fun EmployeeEvaluationScreen(
         topBar = {
             BrandedTopBar(
                 title = "Employee Evaluation",
-                subtitle = "NCC • Performance & Work Type Analysis",
+                subtitle = "Performance, Compliance & Work Mix KPIs",
                 actions = {
                     IconButton(
                         onClick = { exportPdf(false) },
                         enabled = selectedEmployee != null,
                         modifier = Modifier.testTag("eval_export_pdf_button"),
                     ) {
-                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = "Export PDF / Share")
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (selectedEmployee != null) 0.14f else 0.06f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.PictureAsPdf,
+                                contentDescription = "Export PDF / Share",
+                                tint = if (selectedEmployee != null) Color.White else Color.White.copy(alpha = 0.4f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
                 },
             )
@@ -302,13 +321,14 @@ fun EmployeeEvaluationScreen(
             ) {
                 // Employee Lookup Card
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AppColors.Surface,
-                        border = BorderStroke(1.dp, AppColors.Border),
-                    ) {
+                    SectionCard {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text("Enter Employee Code (or SAP No.)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextMuted)
+                            Text(
+                                "Lookup Technician by Code or SAP No.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.TextSecondary,
+                            )
                             Spacer(Modifier.height(8.dp))
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -337,7 +357,12 @@ fun EmployeeEvaluationScreen(
                                     modifier = Modifier
                                         .width(136.dp)
                                         .testTag("eval_code_input"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        unfocusedBorderColor = AppColors.Border,
+                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                    ),
                                 )
                                 FilledTonalButton(
                                     onClick = { showEmployeePicker = true },
@@ -345,58 +370,98 @@ fun EmployeeEvaluationScreen(
                                         .weight(1f)
                                         .height(52.dp)
                                         .testTag("eval_browse_staff_button"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = AppColors.PrimarySoft,
+                                        contentColor = AppColors.Primary,
+                                    ),
                                 ) {
                                     Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Browse Staff List", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Browse Staff (${employees.size})", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            selectedEmployee?.let { emp ->
-                                Spacer(Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(AppColors.Primary.copy(alpha = 0.06f))
-                                        .border(1.dp, AppColors.Primary.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(AppColors.Primary),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(emp.codeNo, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(emp.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
-                                        val meta = listOfNotNull(
-                                            emp.jobTitle.takeIf { it.isNotBlank() },
-                                            emp.sapNo.takeIf { it.isNotBlank() }?.let { "SAP: $it" },
-                                            emp.area.takeIf { it.isNotBlank() },
-                                        ).joinToString(" • ")
-                                        if (meta.isNotBlank()) Text(meta, fontSize = 12.sp, color = AppColors.TextMuted)
-                                    }
-                                }
-                            } ?: if (codeQuery.isNotBlank()) {
+                            if (selectedEmployee == null && codeQuery.isNotBlank()) {
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     "No employee matched code \"${codeQuery.trim()}\".",
                                     fontSize = 12.sp,
                                     color = AppColors.ErrorText,
                                 )
-                            } else Unit
+                            }
                         }
                     }
                 }
 
                 if (selectedEmployee != null) {
                     val emp = selectedEmployee!!
+                    val present = attendanceSummary["Present"] ?: 0
+                    val absent = attendanceSummary["Absent"] ?: 0
+                    val sick = attendanceSummary["Sick Leave"] ?: 0
+                    val shift = attendanceSummary["Shift Change"] ?: 0
+                    val restPresent = attendanceSummary["Present on Rest Day"] ?: 0
+                    val attDenom = present + absent + shift + restPresent
+                    val credited = present + shift + restPresent
+                    val attRate = if (attDenom == 0) 0 else (credited * 100 / attDenom)
+
+                    // Technician Profile Hero Badge
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            shadowElevation = 2.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(AppColors.NameplateGradient)
+                                    .border(1.dp, AppColors.AccentBright.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(AppColors.AccentBright.copy(alpha = 0.18f))
+                                        .border(1.5.dp, AppColors.AccentBright.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        emp.codeNo,
+                                        fontFamily = MonoFontFamily,
+                                        color = AppColors.AccentGold,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(emp.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    val meta = listOfNotNull(
+                                        emp.jobTitle.takeIf { it.isNotBlank() },
+                                        emp.sapNo.takeIf { it.isNotBlank() }?.let { "SAP: $it" },
+                                        emp.area.takeIf { it.isNotBlank() },
+                                    ).joinToString(" • ")
+                                    if (meta.isNotBlank()) {
+                                        Text(meta, fontSize = 11.5.sp, color = AppColors.HeaderSub, maxLines = 2)
+                                    }
+                                }
+                                if (ratingScore > 0) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.1f))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Star, contentDescription = null, tint = AppColors.AccentGold, modifier = Modifier.size(18.dp))
+                                        Text("$ratingScore/5", fontFamily = MonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Period Chips
                     item {
@@ -424,38 +489,76 @@ fun EmployeeEvaluationScreen(
                                             scope.launch { loadData(emp, p) }
                                         }
                                     },
-                                    label = { Text(p.label, fontSize = 12.sp) },
+                                    label = { Text(p.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = AppColors.Primary,
+                                        selectedLabelColor = Color.White,
+                                    ),
                                 )
                             }
                         }
                     }
 
-                    // Summary KPIs
+                    // Visual Gauge Dashboard
                     item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionCard {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    "Performance Snapshot • $periodLabel",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.PrimaryDeep,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    CircularGauge(
+                                        progress = attRate / 100f,
+                                        label = "Attendance",
+                                        centerText = "$attRate%",
+                                        color = if (attRate >= 85) AppColors.WhatsApp else AppColors.AccentBright,
+                                        ringSize = 58.dp,
+                                    )
+                                    CircularGauge(
+                                        progress = (avgWorkScore?.toFloat() ?: 0f) / 100f,
+                                        label = "Job Score",
+                                        centerText = avgWorkScore?.let { "${it.roundToInt()}%" } ?: "—",
+                                        color = AppColors.InfoBlue,
+                                        ringSize = 58.dp,
+                                    )
+                                    CircularGauge(
+                                        progress = avgSafety / 100f,
+                                        label = "Safety",
+                                        centerText = "$avgSafety%",
+                                        color = AppColors.InfoTeal,
+                                        ringSize = 58.dp,
+                                    )
+                                    CircularGauge(
+                                        progress = avgHousekeeping / 100f,
+                                        label = "5S / Clean",
+                                        centerText = "$avgHousekeeping%",
+                                        color = AppColors.PrimaryLight,
+                                        ringSize = 58.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Summary Stat Tiles
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Total Jobs", "${allReports.size}", Modifier.weight(1f), Icons.Outlined.WorkHistory)
                             StatTile("Filtered", "${filteredReports.size}", Modifier.weight(1f), Icons.Outlined.FilterAlt, AppColors.Accent)
-                            StatTile("Work Score", avgWorkScore?.let { "${it.roundToInt()}%" } ?: "—", Modifier.weight(1f), Icons.Outlined.Speed, AppColors.InfoTeal)
-                            StatTile("Rating", if (ratingScore > 0) "$ratingScore / 5" else "—", Modifier.weight(1f), Icons.Outlined.StarOutline)
+                            StatTile("Instruct.", "$avgInstructions%", Modifier.weight(1f), Icons.Outlined.Rule, AppColors.InfoTeal)
                         }
                     }
 
                     // Attendance & Shift Management Card
                     item {
-                        val present = attendanceSummary["Present"] ?: 0
-                        val absent = attendanceSummary["Absent"] ?: 0
-                        val sick = attendanceSummary["Sick Leave"] ?: 0
-                        val shift = attendanceSummary["Shift Change"] ?: 0
-                        val restPresent = attendanceSummary["Present on Rest Day"] ?: 0
-                        val attDenom = present + absent + shift + restPresent
-                        val credited = present + shift + restPresent
-                        val attPct = if (attDenom == 0) 0 else (credited * 100 / attDenom)
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AppColors.Surface,
-                            border = BorderStroke(1.dp, AppColors.Border),
-                        ) {
+                        SectionCard(stripeColor = AppColors.InfoBlue) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -463,7 +566,7 @@ fun EmployeeEvaluationScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.EventAvailable, contentDescription = null, tint = AppColors.Primary)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Attendance & Shift Management", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("Attendance & Shift Management", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.PrimaryDeep)
                                 }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -472,18 +575,18 @@ fun EmployeeEvaluationScreen(
                                     MetricChip("Present", "$present", Color(0xFF15803D))
                                     MetricChip("Absent", "$absent", Color(0xFFDC2626))
                                     MetricChip("Sick leave", "$sick", Color(0xFFEA580C))
-                                    MetricChip("Shift changes", "$shift", Color(0xFF0284C7))
-                                    MetricChip("Rate", "$attPct%", AppColors.Primary)
+                                    MetricChip("Shift chg.", "$shift", Color(0xFF0284C7))
+                                    MetricChip("Rate", "$attRate%", AppColors.Primary)
                                 }
-                                HorizontalDivider(color = AppColors.Border)
+                                HorizontalDivider(color = AppColors.BorderSubtle)
                                 OutlinedButton(
                                     onClick = { pickDate(attDateMillis) { attDateMillis = it } },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Record date: ${fmt.format(Date(attDateMillis))}")
+                                    Text("Record date: ${fmt.format(Date(attDateMillis))}", fontFamily = MonoFontFamily, fontSize = 12.sp)
                                 }
                                 ExposedDropdownMenuBox(
                                     expanded = attStatusMenu,
@@ -496,7 +599,12 @@ fun EmployeeEvaluationScreen(
                                         label = { Text("Attendance status") },
                                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = attStatusMenu) },
                                         modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedBorderColor = AppColors.Border,
+                                        ),
                                     )
                                     ExposedDropdownMenu(
                                         expanded = attStatusMenu,
@@ -521,7 +629,7 @@ fun EmployeeEvaluationScreen(
                                                 label = { Text("From shift") },
                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = shiftFromMenu) },
                                                 modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = RoundedCornerShape(12.dp),
                                             )
                                             ExposedDropdownMenu(expanded = shiftFromMenu, onDismissRequest = { shiftFromMenu = false }) {
                                                 SHIFTS.forEach { s -> DropdownMenuItem(text = { Text(s) }, onClick = { shiftFrom = s; shiftFromMenu = false }) }
@@ -539,7 +647,7 @@ fun EmployeeEvaluationScreen(
                                                 label = { Text("To shift") },
                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = shiftToMenu) },
                                                 modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = RoundedCornerShape(12.dp),
                                             )
                                             ExposedDropdownMenu(expanded = shiftToMenu, onDismissRequest = { shiftToMenu = false }) {
                                                 SHIFTS.forEach { s -> DropdownMenuItem(text = { Text(s) }, onClick = { shiftTo = s; shiftToMenu = false }) }
@@ -557,17 +665,22 @@ fun EmployeeEvaluationScreen(
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Save attendance record", fontWeight = FontWeight.Bold)
                                 }
                                 if (attendanceRows.isNotEmpty()) {
-                                    Text("Recent records", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("Recent records", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AppColors.TextSecondary)
                                     attendanceRows.take(5).forEach { r ->
                                         val extra = if (r.status == "Shift Change") " (${r.shiftFrom} → ${r.shiftTo})" else ""
-                                        Text("• ${r.attendanceDate} — ${r.status}$extra", fontSize = 12.sp, color = AppColors.TextDark)
+                                        Text(
+                                            "• ${r.attendanceDate} — ${r.status}$extra",
+                                            fontFamily = MonoFontFamily,
+                                            fontSize = 11.sp,
+                                            color = AppColors.TextDark,
+                                        )
                                     }
                                 }
                             }
@@ -579,21 +692,10 @@ fun EmployeeEvaluationScreen(
                         val total = allReports.size
                         val pm = allReports.count { it.workType == WorkType.PREVENTIVE_MAINTENANCE || it.workType == WorkType.PM_CLEANING }
                         val insp = allReports.count { it.workType == WorkType.INSPECTION_WORK }
-                        val present = attendanceSummary["Present"] ?: 0
-                        val absent = attendanceSummary["Absent"] ?: 0
-                        val shift = attendanceSummary["Shift Change"] ?: 0
-                        val restPresent = attendanceSummary["Present on Rest Day"] ?: 0
-                        val denom = present + absent + shift + restPresent
-                        val credited = present + shift + restPresent
-                        val attRate = if (denom == 0) 0 else (credited * 100 / denom)
                         val pmShare = if (total == 0) 0 else (pm * 100 / total)
                         val inspShare = if (total == 0) 0 else (insp * 100 / total)
 
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AppColors.Surface,
-                            border = BorderStroke(1.dp, AppColors.Border),
-                        ) {
+                        SectionCard {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -601,7 +703,7 @@ fun EmployeeEvaluationScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.Analytics, contentDescription = null, tint = AppColors.Primary)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Electrical Technician KPI Dashboard", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("Electrical Technician KPI Dashboard", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.PrimaryDeep)
                                 }
                                 Text(
                                     "Calculated from recorded reports and attendance for the selected period. Work mix is an activity indicator, not a certified PM compliance measure.",
@@ -609,7 +711,7 @@ fun EmployeeEvaluationScreen(
                                     color = AppColors.TextMuted,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    KpiBox("Attendance", "$attRate%", "$credited / $denom credited days", Icons.Outlined.EventAvailable, Modifier.weight(1f))
+                                    KpiBox("Attendance", "$attRate%", "$credited / $attDenom credited days", Icons.Outlined.EventAvailable, Modifier.weight(1f))
                                     KpiBox("Avg. job score", avgWorkScore?.let { "${it.roundToInt()}%" } ?: "—", "Technician report ratings", Icons.Outlined.Speed, Modifier.weight(1f))
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -638,9 +740,9 @@ fun EmployeeEvaluationScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { exportPdf(true) },
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                modifier = Modifier.weight(1f).height(50.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.WhatsApp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -648,33 +750,29 @@ fun EmployeeEvaluationScreen(
                             }
                             OutlinedButton(
                                 onClick = { exportPdf(false) },
-                                modifier = Modifier.height(48.dp),
+                                modifier = Modifier.height(50.dp),
                                 border = BorderStroke(1.dp, AppColors.Primary),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
                                 Spacer(Modifier.width(6.dp))
-                                Text("PDF Options", color = AppColors.Primary, fontSize = 13.sp)
+                                Text("PDF Options", color = AppColors.Primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
 
-                    // Work Type Breakdown (tap to filter)
+                    // Work Type Breakdown
                     item {
                         val counts = WorkType.entries.associateWith { wt -> allReports.count { it.workType == wt } }
                         val total = allReports.size
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AppColors.Surface,
-                            border = BorderStroke(1.dp, AppColors.Border),
-                        ) {
+                        SectionCard {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         "Work Type Breakdown (Tap to Filter)",
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = AppColors.Primary,
+                                        color = AppColors.PrimaryDeep,
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (filterWorkType != null) {
@@ -692,10 +790,10 @@ fun EmployeeEvaluationScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 2.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(if (isSel) wt.color.copy(alpha = 0.12f) else Color.Transparent)
                                             .clickable { filterWorkType = if (isSel) null else wt }
-                                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(wt.icon, contentDescription = null, tint = wt.color, modifier = Modifier.size(15.dp))
@@ -712,20 +810,21 @@ fun EmployeeEvaluationScreen(
                                             Spacer(Modifier.width(6.dp))
                                             Text(
                                                 "$c (${(frac * 100).roundToInt()}%)",
-                                                fontSize = 11.5.sp,
+                                                fontFamily = MonoFontFamily,
+                                                fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (c > 0) wt.color else AppColors.TextMuted,
                                             )
                                         }
-                                        Spacer(Modifier.height(3.dp))
+                                        Spacer(Modifier.height(4.dp))
                                         LinearProgressIndicator(
                                             progress = { frac },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(5.dp)
+                                                .height(6.dp)
                                                 .clip(RoundedCornerShape(4.dp)),
                                             color = wt.color,
-                                            trackColor = AppColors.Background,
+                                            trackColor = AppColors.SurfaceMuted,
                                         )
                                     }
                                 }
@@ -735,19 +834,15 @@ fun EmployeeEvaluationScreen(
 
                     // Supervisor Evaluation Card
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AppColors.Surface,
-                            border = BorderStroke(1.dp, AppColors.Border),
-                        ) {
+                        SectionCard(stripeColor = AppColors.AccentBright) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Supervisor Evaluation", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary, modifier = Modifier.weight(1f))
+                                    Text("Supervisor Evaluation", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryDeep, modifier = Modifier.weight(1f))
                                     evalSavedAt?.takeIf { it.isNotBlank() }?.let {
-                                        Text("Saved $it", fontSize = 10.5.sp, color = AppColors.TextMuted)
+                                        Text("Saved $it", fontFamily = MonoFontFamily, fontSize = 10.sp, color = AppColors.TextMuted)
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -756,13 +851,19 @@ fun EmployeeEvaluationScreen(
                                             Icon(
                                                 imageVector = if (star <= ratingScore) Icons.Outlined.Star else Icons.Outlined.StarOutline,
                                                 contentDescription = "Rate $star stars",
-                                                tint = AppColors.Accent,
+                                                tint = AppColors.AccentBright,
                                                 modifier = Modifier.size(28.dp),
                                             )
                                         }
                                     }
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (ratingScore == 0) "Tap to rate" else "$ratingScore / 5", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (ratingScore == 0) "Tap to rate" else "$ratingScore / 5",
+                                        fontFamily = DisplayFontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.PrimaryDeep,
+                                    )
                                 }
                                 CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(notesText)) {
                                     OutlinedTextField(
@@ -773,7 +874,12 @@ fun EmployeeEvaluationScreen(
                                         minLines = 2,
                                         maxLines = 4,
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            unfocusedBorderColor = AppColors.Border,
+                                        ),
                                     )
                                 }
                                 Button(
@@ -790,8 +896,9 @@ fun EmployeeEvaluationScreen(
                                         }
                                     },
                                     enabled = !savingEval,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("save_evaluation_button"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_evaluation_button"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     if (savingEval) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                                     else Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -806,7 +913,7 @@ fun EmployeeEvaluationScreen(
                     item {
                         Text(
                             text = "Participated Reports (${filteredReports.size})${filterWorkType?.let { " — ${it.shortEn}" }.orEmpty()}",
-                            fontSize = 14.5.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.TextDark,
                         )
@@ -828,27 +935,23 @@ fun EmployeeEvaluationScreen(
                         }
                     } else {
                         items(filteredReports, key = { it.id }) { r ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = AppColors.Surface,
-                                border = BorderStroke(1.dp, AppColors.Border),
-                            ) {
+                            SectionCard(stripeColor = r.workType.color) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${r.reportDate}  •  #${r.dailySeq}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Accent)
+                                        TagChip(text = "${r.reportDate}  #${r.dailySeq}", color = AppColors.Accent)
                                         Spacer(Modifier.weight(1f))
                                         WorkTypeBadge(r.workType, compact = true)
                                     }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text("${r.equipmentTag} — ${r.equipmentName}", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("${r.equipmentTag} — ${r.equipmentName}", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryDeep)
                                     Spacer(Modifier.height(6.dp))
                                     CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(r.workDetails)) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(AppColors.Background)
-                                                .padding(9.dp),
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(AppColors.SurfaceMuted)
+                                                .padding(10.dp),
                                         ) {
                                             Text(r.workDetails, fontSize = 12.8.sp, color = AppColors.TextDark)
                                         }
@@ -862,14 +965,18 @@ fun EmployeeEvaluationScreen(
                                             val isTarget = t.codeNo.equals(emp.codeNo, ignoreCase = true)
                                             Text(
                                                 text = "[${t.codeNo}] ${t.name}",
-                                                fontSize = 11.sp,
+                                                fontSize = 10.5.sp,
                                                 fontWeight = if (isTarget) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isTarget) AppColors.Primary else AppColors.TextMuted,
+                                                color = if (isTarget) AppColors.PrimaryDeep else AppColors.TextMuted,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .background(if (isTarget) AppColors.Primary.copy(alpha = 0.14f) else AppColors.Background)
-                                                    .border(1.dp, if (isTarget) AppColors.Primary else AppColors.Border, RoundedCornerShape(12.dp))
-                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                                    .background(if (isTarget) AppColors.AccentSoft else AppColors.SurfaceMuted)
+                                                    .border(
+                                                        1.dp,
+                                                        if (isTarget) AppColors.Accent else AppColors.BorderSubtle,
+                                                        RoundedCornerShape(12.dp),
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
                                             )
                                         }
                                     }
@@ -879,14 +986,15 @@ fun EmployeeEvaluationScreen(
                     }
                 } else {
                     item {
-                        Spacer(Modifier.height(6.dp))
                         EmptyStateCard(
                             icon = Icons.Outlined.Analytics,
                             title = "Evaluate Maintenance Staff",
-                            subtitle = "Enter an employee code (or browse the ${employees.size} staff list) to review participated jobs, break down work across categories, save ratings, and export a PDF evaluation report.",
+                            subtitle = "Enter an employee code (or browse the ${employees.size} staff list) to review KPI gauges, attendance cycles, work-type mix, supervisor ratings, and export PDF evaluations.",
                         )
                     }
                 }
+
+                item { Spacer(Modifier.height(10.dp)) }
             }
         }
     }
@@ -921,13 +1029,14 @@ fun EmployeeEvaluationScreen(
 private fun MetricChip(label: String, value: String, color: Color) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(color.copy(alpha = 0.08f))
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.09f))
+            .border(1.dp, color.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, fontWeight = FontWeight.ExtraBold, color = color, fontSize = 15.sp)
-        Text(label, fontSize = 10.sp, color = AppColors.TextMuted)
+        Text(value, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, color = color, fontSize = 15.sp)
+        Text(label, fontSize = 10.sp, color = AppColors.TextSecondary, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -941,13 +1050,22 @@ private fun KpiBox(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(AppColors.Background)
+            .clip(RoundedCornerShape(12.dp))
+            .background(AppColors.SurfaceMuted)
+            .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(12.dp))
             .padding(10.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = AppColors.Primary)
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(AppColors.PrimarySoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(value, fontFamily = DisplayFontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryDeep)
         Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.TextDark)
         Text(note, fontSize = 9.5.sp, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

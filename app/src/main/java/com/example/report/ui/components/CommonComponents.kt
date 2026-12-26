@@ -1,6 +1,10 @@
 package com.example.report.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,16 +12,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -46,8 +56,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,64 +64,118 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.example.report.R
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EquipmentItem
 import com.example.report.data.model.WorkType
 import com.example.report.data.service.PdfService
 import com.example.report.ui.theme.AppColors
+import com.example.report.ui.theme.DisplayFontFamily
+import com.example.report.ui.theme.MonoFontFamily
 import java.io.File
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrandedTopBar(
     title: String,
     subtitle: String? = null,
     showLogo: Boolean = true,
+    showHeroArt: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
+    bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = AppColors.Primary,
-            titleContentColor = Color.White,
-            actionIconContentColor = Color.White,
-        ),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_hero_industrial_1798318831704)
+    } else {
+        null
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(AppColors.PrimaryDeep, AppColors.Primary, AppColors.PrimaryLight),
+                ),
+            ),
+    ) {
+        if (showHeroArt) {
+            AsyncImage(
+                model = R.drawable.img_hero_industrial_1798318831704,
+                contentDescription = null,
+                placeholder = previewPainter,
+                error = previewPainter,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .alpha(0.32f),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                AppColors.PrimaryDeep.copy(alpha = 0.85f),
+                                AppColors.Primary.copy(alpha = 0.35f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (showLogo) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(Color.White)
-                            .padding(2.dp),
+                            .border(1.dp, AppColors.AccentBright.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(3.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.report_logo),
                             contentDescription = "REPORT Logo",
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(34.dp),
                             contentScale = ContentScale.Fit,
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        fontSize = 16.5.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -122,17 +184,221 @@ fun BrandedTopBar(
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = AppColors.HeaderSub,
                         )
                     }
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    content = actions,
+                )
             }
-        },
-        actions = actions,
+
+            if (bottomContent != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    content = bottomContent,
+                )
+            }
+
+            // Crisp amber precision accent hairline along bottom of header
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                AppColors.AccentBright,
+                                AppColors.Accent.copy(alpha = 0.35f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+fun SectionCard(
+    modifier: Modifier = Modifier,
+    stripeColor: Color? = null,
+    borderColor: Color = AppColors.Border,
+    containerColor: Color = AppColors.Surface,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 1.dp,
+    ) {
+        if (stripeColor != null) {
+            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                Box(
+                    modifier = Modifier
+                        .width(4.5.dp)
+                        .fillMaxHeight()
+                        .background(stripeColor),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    content = content,
+                )
+            }
+        } else {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+fun FormSectionHeader(
+    step: String,
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(AppColors.Primary)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = step,
+                fontFamily = MonoFontFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = AppColors.AccentGold,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = AppColors.Primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = title,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = AppColors.TextDark,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            trailing()
+        }
+    }
+}
+
+@Composable
+fun TagChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = AppColors.Primary,
+    containerColor: Color = color.copy(alpha = 0.09f),
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(containerColor)
+            .border(1.dp, color.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            fontFamily = MonoFontFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun CircularGauge(
+    progress: Float,
+    label: String,
+    centerText: String,
+    modifier: Modifier = Modifier,
+    color: Color = AppColors.Primary,
+    trackColor: Color = AppColors.BorderSubtle,
+    labelColor: Color = AppColors.TextMuted,
+    centerTextColor: Color = AppColors.TextDark,
+    ringSize: Dp = 62.dp,
+    strokeWidth: Dp = 6.dp,
+) {
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "gauge_progress",
     )
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier.size(ringSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.size(ringSize)) {
+                val stroke = strokeWidth.toPx()
+                drawArc(
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = color,
+                    startAngle = -90f,
+                    sweepAngle = 360f * animated,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+            Text(
+                text = centerText,
+                fontFamily = DisplayFontFamily,
+                fontSize = (ringSize.value * 0.24f).sp,
+                fontWeight = FontWeight.Bold,
+                color = centerTextColor,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable
@@ -144,8 +410,8 @@ fun WorkTypeBadge(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(workType.color.copy(alpha = 0.12f))
-            .border(1.dp, workType.color.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+            .background(workType.color.copy(alpha = 0.11f))
+            .border(1.dp, workType.color.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
             .padding(
                 horizontal = if (compact) 8.dp else 10.dp,
                 vertical = if (compact) 3.dp else 5.dp,
@@ -156,13 +422,13 @@ fun WorkTypeBadge(
             imageVector = workType.icon,
             contentDescription = workType.labelEn,
             tint = workType.color,
-            modifier = Modifier.size(if (compact) 13.dp else 15.dp),
+            modifier = Modifier.size(if (compact) 12.5.dp else 15.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = if (compact) workType.shortEn else workType.labelEn,
-            fontSize = if (compact) 10.5.sp else 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = if (compact) 10.sp else 12.sp,
+            fontWeight = FontWeight.Bold,
             color = workType.color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -180,34 +446,44 @@ fun StatTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = AppColors.Surface,
         border = BorderStroke(1.dp, AppColors.Border),
+        shadowElevation = 0.5.dp,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(color.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     text = label,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     color = AppColors.TextMuted,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = value,
-                fontSize = 15.sp,
+                fontFamily = DisplayFontFamily,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = color,
                 maxLines = 1,
@@ -223,43 +499,65 @@ fun EmptyStateCard(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    showIllustration: Boolean = true,
 ) {
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_empty_maintenance_1798318830935)
+    } else {
+        null
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = AppColors.Surface,
         border = BorderStroke(1.dp, AppColors.Border),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(CircleShape)
-                    .background(AppColors.Primary.copy(alpha = 0.08f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = AppColors.Primary,
-                    modifier = Modifier.size(30.dp),
+            if (showIllustration) {
+                AsyncImage(
+                    model = R.drawable.img_empty_maintenance_1798318830935,
+                    contentDescription = title,
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .aspectRatio(4f / 3f)
+                        .clip(RoundedCornerShape(14.dp)),
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.PrimarySoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = AppColors.Primary,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = title,
-                fontSize = 15.sp,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = AppColors.TextDark,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
                 text = subtitle,
                 fontSize = 12.5.sp,
+                lineHeight = 19.sp,
                 color = AppColors.TextMuted,
                 textAlign = TextAlign.Center,
             )
@@ -299,6 +597,7 @@ fun EquipmentPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = AppColors.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
@@ -306,7 +605,7 @@ fun EquipmentPickerSheet(
                 .fillMaxHeight(0.85f)
                 .navigationBarsPadding(),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -314,17 +613,13 @@ fun EquipmentPickerSheet(
                 ) {
                     Text(
                         text = "Select Equipment Tag",
-                        fontSize = 17.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = AppColors.Primary,
+                        color = AppColors.PrimaryDeep,
                     )
-                    Text(
-                        text = "${filtered.size} items",
-                        fontSize = 12.sp,
-                        color = AppColors.TextMuted,
-                    )
+                    TagChip(text = "${filtered.size} tags")
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -332,7 +627,7 @@ fun EquipmentPickerSheet(
                         .fillMaxWidth()
                         .testTag("equipment_picker_search"),
                     placeholder = { Text("Search by Tag (e.g. 1111AF1.M01) or Name...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search", tint = AppColors.Primary) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
@@ -341,28 +636,28 @@ fun EquipmentPickerSheet(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = AppColors.Background,
-                        unfocusedContainerColor = AppColors.Background,
+                        focusedContainerColor = AppColors.SurfaceMuted,
+                        unfocusedContainerColor = AppColors.SurfaceMuted,
                         unfocusedBorderColor = AppColors.Border,
                     ),
                 )
                 if (highlightedTags.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     FilterChip(
                         selected = filterReported,
                         onClick = { filterReported = !filterReported },
-                        label = { Text("Has reports (${highlightedTags.size})") },
+                        label = { Text("Has reports (${highlightedTags.size})", fontWeight = FontWeight.SemiBold) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AppColors.Accent.copy(alpha = 0.16f),
-                            selectedLabelColor = AppColors.Accent,
+                            selectedContainerColor = AppColors.AccentSoft,
+                            selectedLabelColor = AppColors.WarningText,
                         ),
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = AppColors.Border)
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = AppColors.BorderSubtle)
             if (filtered.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -380,34 +675,31 @@ fun EquipmentPickerSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelect(item) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = item.tag,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = AppColors.Primary,
-                                    )
+                                    TagChip(text = item.tag)
                                     if (hasRep) {
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = "Logged",
+                                            text = "● Logged",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = AppColors.Accent,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .background(AppColors.Accent.copy(alpha = 0.14f))
-                                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                .background(AppColors.AccentSoft)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
+                                Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = item.description,
-                                    fontSize = 13.sp,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = AppColors.TextDark,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -415,7 +707,8 @@ fun EquipmentPickerSheet(
                                 if (item.quickSpecSummary.isNotBlank()) {
                                     Text(
                                         text = item.quickSpecSummary,
-                                        fontSize = 11.sp,
+                                        fontFamily = MonoFontFamily,
+                                        fontSize = 10.5.sp,
                                         color = AppColors.TextMuted,
                                     )
                                 }
@@ -426,7 +719,7 @@ fun EquipmentPickerSheet(
                                 tint = AppColors.TextMuted,
                             )
                         }
-                        HorizontalDivider(color = AppColors.Border)
+                        HorizontalDivider(color = AppColors.BorderSubtle)
                     }
                 }
             }
@@ -460,14 +753,15 @@ fun EmployeePickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = AppColors.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.78f)
+                .fillMaxHeight(0.8f)
                 .navigationBarsPadding(),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -475,17 +769,13 @@ fun EmployeePickerSheet(
                 ) {
                     Text(
                         text = "Select Employee",
-                        fontSize = 17.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = AppColors.Primary,
+                        color = AppColors.PrimaryDeep,
                     )
-                    Text(
-                        text = "${filtered.size} staff",
-                        fontSize = 12.sp,
-                        color = AppColors.TextMuted,
-                    )
+                    TagChip(text = "${filtered.size} staff")
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -493,7 +783,7 @@ fun EmployeePickerSheet(
                         .fillMaxWidth()
                         .testTag("employee_picker_search"),
                     placeholder = { Text("Search by Code, SAP No., Name or Area...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search", tint = AppColors.Primary) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
@@ -502,34 +792,36 @@ fun EmployeePickerSheet(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = AppColors.Background,
-                        unfocusedContainerColor = AppColors.Background,
+                        focusedContainerColor = AppColors.SurfaceMuted,
+                        unfocusedContainerColor = AppColors.SurfaceMuted,
                         unfocusedBorderColor = AppColors.Border,
                     ),
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = AppColors.Border)
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = AppColors.BorderSubtle)
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(filtered, key = { it.codeNo }) { emp ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelect(emp) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 18.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(AppColors.Primary.copy(alpha = 0.1f)),
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AppColors.PrimarySoft)
+                                .border(1.dp, AppColors.Primary.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = emp.codeNo,
+                                fontFamily = MonoFontFamily,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AppColors.Primary,
@@ -540,7 +832,7 @@ fun EmployeePickerSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = emp.name,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = AppColors.TextDark,
                             )
@@ -552,15 +844,20 @@ fun EmployeePickerSheet(
                             if (sub.isNotBlank()) {
                                 Text(
                                     text = sub,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     color = AppColors.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = AppColors.TextMuted,
+                        )
                     }
-                    HorizontalDivider(color = AppColors.Border)
+                    HorizontalDivider(color = AppColors.BorderSubtle)
                 }
             }
         }
@@ -580,19 +877,28 @@ fun PdfActionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = AppColors.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppColors.SurfaceMuted)
+                    .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFFDC2626).copy(alpha = 0.1f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -600,7 +906,7 @@ fun PdfActionsSheet(
                         imageVector = Icons.Outlined.PictureAsPdf,
                         contentDescription = "PDF",
                         tint = Color(0xFFDC2626),
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -613,14 +919,15 @@ fun PdfActionsSheet(
                     )
                     Text(
                         text = pdfFile.name,
-                        fontSize = 12.sp,
+                        fontFamily = MonoFontFamily,
+                        fontSize = 11.sp,
                         color = AppColors.TextMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Button(
                 onClick = {
                     onDismiss()
@@ -628,14 +935,14 @@ fun PdfActionsSheet(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(50.dp)
                     .testTag("pdf_share_whatsapp_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.WhatsApp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
             ) {
-                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Send PDF via WhatsApp", fontWeight = FontWeight.Bold)
+                Text("Send PDF via WhatsApp", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             OutlinedButton(
                 onClick = {
@@ -644,10 +951,10 @@ fun PdfActionsSheet(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(50.dp)
                     .testTag("pdf_share_generic_button"),
                 border = BorderStroke(1.dp, AppColors.Primary),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
             ) {
                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
                 Spacer(Modifier.width(8.dp))
@@ -669,7 +976,7 @@ fun PdfActionsSheet(
                 Spacer(Modifier.width(8.dp))
                 Text("Open / Preview PDF", style = MaterialTheme.typography.labelLarge)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
