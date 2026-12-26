@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">REPORT</string>
+    <string name="app_tagline">ELECTRICAL MAINTENANCE REPORTS</string>
+    <string name="ncc_subtitle">National Cement Company (NCC)</string>
+    <string name="developer_credit">Developed by Eng.AhmedNabil</string>
+    <string name="nav_daily_log">Daily Log</string>
+    <string name="nav_equipment">Equipment</string>
+    <string name="nav_evaluation">Evaluation</string>
+    <string name="nav_attendance">Attendance</string>
+    <string name="nav_lubrication">Lubrication</string>
+    <string name="nav_data">Data</string>
+</resources>

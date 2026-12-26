@@ -1,0 +1,1219 @@
+package com.example.report.ui.screens
+
+import android.app.DatePickerDialog
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.report.data.model.Employee
+import com.example.report.data.model.EquipmentItem
+import com.example.report.data.model.MaintenanceReport
+import com.example.report.data.model.ReportTechnician
+import com.example.report.data.model.WorkType
+import com.example.report.data.model.detectLayoutDirection
+import com.example.report.data.repository.MaintenanceRepository
+import com.example.report.data.service.PdfService
+import com.example.report.ui.components.BrandedTopBar
+import com.example.report.ui.components.EmployeePickerSheet
+import com.example.report.ui.components.EmptyStateCard
+import com.example.report.ui.components.EquipmentPickerSheet
+import com.example.report.ui.components.PdfActionsSheet
+import com.example.report.ui.components.WorkTypeBadge
+import com.example.report.ui.theme.AppColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private class StaffDraftRow(
+    code: String = "",
+    matched: Employee? = null,
+    performance: Float = 100f,
+    safety: Float = 100f,
+    instruction: Float = 100f,
+    housekeeping: Float = 100f,
+) {
+    var code by mutableStateOf(code)
+    var matchedEmployee by mutableStateOf(matched)
+    var notFound by mutableStateOf(false)
+    var performanceScore by mutableStateOf(performance)
+    var safetyScore by mutableStateOf(safety)
+    var instructionScore by mutableStateOf(instruction)
+    var housekeepingScore by mutableStateOf(housekeeping)
+    var showCompliance by mutableStateOf(false)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DailyReportsScreen(
+    equipmentList: List<EquipmentItem>,
+    employees: List<Employee>,
+    repository: MaintenanceRepository,
+    pdfService: PdfService,
+    onDataChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val dateFormatKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val dateFormatDisplay = remember { SimpleDateFormat("EEE, dd MMM yyyy", Locale.US) }
+
+    var selectedDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    val dateKey = remember(selectedDateMillis) { dateFormatKey.format(Date(selectedDateMillis)) }
+    val displayDate = remember(selectedDateMillis) { dateFormatDisplay.format(Date(selectedDateMillis)) }
+
+    var dailyReports by remember { mutableStateOf<List<MaintenanceReport>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var formExpanded by remember { mutableStateOf(true) }
+
+    var editingReportId by remember { mutableStateOf<Long?>(null) }
+    var editingSeq by remember { mutableIntStateOf(1) }
+
+    var tagText by remember { mutableStateOf("") }
+    var equipNameText by remember { mutableStateOf("") }
+    var motorSerialText by remember { mutableStateOf("") }
+    var detailsText by remember { mutableStateOf("") }
+    var selectedEquipment by remember { mutableStateOf<EquipmentItem?>(null) }
+    var selectedWorkType by remember { mutableStateOf(WorkType.PREVENTIVE_MAINTENANCE) }
+    var workTypeDropdownExpanded by remember { mutableStateOf(false) }
+
+    val attachments = remember { mutableStateListOf<String>() }
+    val spareParts = remember { mutableStateListOf("") }
+    val staffRows = remember { mutableStateListOf(StaffDraftRow()) }
+
+    var showEquipmentPicker by remember { mutableStateOf(false) }
+    var staffPickerIndex by remember { mutableStateOf<Int?>(null) }
+    var deleteCandidate by remember { mutableStateOf<MaintenanceReport?>(null) }
+    var pdfSheetFile by remember { mutableStateOf<File?>(null) }
+
+    fun loadReports() {
+        scope.launch {
+            loading = true
+            dailyReports = repository.getReportsByDate(dateKey)
+            loading = false
+        }
+    }
+
+    LaunchedEffect(dateKey) { loadReports() }
+
+    fun findEmployee(query: String): Employee? {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return null
+        return employees.firstOrNull {
+            it.codeNo.lowercase(Locale.ROOT) == q ||
+                it.name.lowercase(Locale.ROOT) == q ||
+                (it.sapNo.isNotBlank() && it.sapNo.lowercase(Locale.ROOT) == q)
+        }
+    }
+
+    fun findEquipment(tag: String): EquipmentItem? {
+        val q = tag.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return null
+        return equipmentList.firstOrNull { it.tag.lowercase(Locale.ROOT) == q }
+    }
+
+    fun clearForm() {
+        editingReportId = null
+        editingSeq = 1
+        selectedEquipment = null
+        tagText = ""
+        equipNameText = ""
+        motorSerialText = ""
+        detailsText = ""
+        selectedWorkType = WorkType.PREVENTIVE_MAINTENANCE
+        attachments.clear()
+        spareParts.clear()
+        spareParts.add("")
+        staffRows.clear()
+        staffRows.add(StaffDraftRow())
+    }
+
+    fun startEdit(report: MaintenanceReport) {
+        editingReportId = report.id
+        editingSeq = report.dailySeq
+        tagText = report.equipmentTag
+        equipNameText = report.equipmentName
+        motorSerialText = report.motorSerialNumber
+        detailsText = report.workDetails
+        selectedEquipment = findEquipment(report.equipmentTag)
+        selectedWorkType = report.workType
+        attachments.clear()
+        attachments.addAll(report.attachments)
+        spareParts.clear()
+        if (report.spareParts.isEmpty()) spareParts.add("") else spareParts.addAll(report.spareParts)
+        staffRows.clear()
+        if (report.technicians.isEmpty()) {
+            staffRows.add(StaffDraftRow())
+        } else {
+            report.technicians.forEach { t ->
+                val emp = findEmployee(t.codeNo) ?: Employee(t.codeNo, t.sapNo, t.name, t.jobTitle)
+                staffRows.add(
+                    StaffDraftRow(
+                        code = t.codeNo,
+                        matched = emp,
+                        performance = t.performanceScore.toFloat(),
+                        safety = t.safetyCompliance.toFloat(),
+                        instruction = t.instructionCompliance.toFloat(),
+                        housekeeping = t.housekeepingCompliance.toFloat(),
+                    ),
+                )
+            }
+        }
+        formExpanded = true
+    }
+
+    val attachmentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val copied = copyAttachmentsToPrivateStorage(context, uris)
+                copied.forEach { path ->
+                    if (!attachments.contains(path)) attachments.add(path)
+                }
+            }
+        }
+    }
+
+    fun shiftDate(days: Int) {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = selectedDateMillis
+            add(Calendar.DAY_OF_YEAR, days)
+        }
+        selectedDateMillis = cal.timeInMillis
+    }
+
+    fun openDatePicker() {
+        val cal = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val picked = Calendar.getInstance().apply { set(year, month, dayOfMonth, 12, 0, 0) }
+                selectedDateMillis = picked.timeInMillis
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH),
+        ).show()
+    }
+
+    fun saveReport() {
+        val tag = tagText.trim()
+        val equipName = equipNameText.trim().ifEmpty { tag }
+        val details = detailsText.trim()
+
+        if (tag.isEmpty()) {
+            scope.launch { snackbarHostState.showSnackbar("Please select or enter an Equipment Tag Number.") }
+            return
+        }
+        if (details.isEmpty()) {
+            scope.launch { snackbarHostState.showSnackbar("Please enter maintenance work details (English or Arabic).") }
+            return
+        }
+
+        val seenCodes = mutableSetOf<String>()
+        val techs = mutableListOf<ReportTechnician>()
+        for (row in staffRows) {
+            val code = row.code.trim()
+            if (code.isEmpty()) continue
+            val emp = row.matchedEmployee ?: findEmployee(code)
+            if (emp == null) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Employee code \"$code\" not found. Check code or add in Data tab.")
+                }
+                return
+            }
+            val key = emp.codeNo.lowercase(Locale.ROOT)
+            if (seenCodes.add(key)) {
+                techs.add(
+                    ReportTechnician(
+                        codeNo = emp.codeNo,
+                        sapNo = emp.sapNo,
+                        name = emp.name,
+                        jobTitle = emp.jobTitle,
+                        performanceScore = row.performanceScore.roundToInt(),
+                        safetyCompliance = row.safetyScore.roundToInt(),
+                        instructionCompliance = row.instructionScore.roundToInt(),
+                        housekeepingCompliance = row.housekeepingScore.roundToInt(),
+                    ),
+                )
+            }
+        }
+        if (techs.isEmpty()) {
+            scope.launch { snackbarHostState.showSnackbar("Please add at least 1 maintenance employee code to sign.") }
+            return
+        }
+
+        saving = true
+        scope.launch {
+            try {
+                val report = MaintenanceReport(
+                    id = editingReportId ?: 0L,
+                    reportDate = dateKey,
+                    dailySeq = editingSeq,
+                    equipmentTag = tag,
+                    equipmentName = equipName,
+                    workType = selectedWorkType,
+                    workDetails = details,
+                    motorSerialNumber = motorSerialText.trim(),
+                    attachments = attachments.toList(),
+                    spareParts = spareParts.map { it.trim() }.filter { it.isNotEmpty() }.take(MaintenanceRepository.MAX_SPARE_PARTS),
+                    safetyCompliance = techs.map { it.safetyCompliance }.average().roundToInt(),
+                    instructionCompliance = techs.map { it.instructionCompliance }.average().roundToInt(),
+                    housekeepingCompliance = techs.map { it.housekeepingCompliance }.average().roundToInt(),
+                    technicians = techs,
+                )
+                val isEdit = editingReportId != null
+                repository.saveReport(report)
+                dailyReports = repository.getReportsByDate(dateKey)
+                onDataChanged()
+                clearForm()
+                snackbarHostState.showSnackbar(
+                    if (isEdit) "Report updated successfully." else "Report archived (${dailyReports.size} for $dateKey).",
+                )
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar("Failed to save report: ${e.message}")
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    fun exportDailyPdf() {
+        scope.launch {
+            val file = pdfService.generateDailyReportPdf(dateKey, dailyReports)
+            pdfSheetFile = file
+        }
+    }
+
+    Scaffold(
+        containerColor = AppColors.Background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            BrandedTopBar(
+                title = "Daily Maintenance Log",
+                subtitle = "National Cement Company (NCC)",
+                actions = {
+                    IconButton(
+                        onClick = { exportDailyPdf() },
+                        modifier = Modifier.testTag("daily_export_pdf_button"),
+                    ) {
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = "Export PDF / Share")
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 760.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Date Selector Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = AppColors.Surface,
+                        border = BorderStroke(1.dp, AppColors.Border),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = { shiftDate(-1) },
+                                    modifier = Modifier.testTag("date_prev_button"),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous day", tint = AppColors.Primary)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(AppColors.Background)
+                                        .border(1.dp, AppColors.Border, RoundedCornerShape(10.dp))
+                                        .clickable { openDatePicker() }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                        .testTag("date_picker_trigger"),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(displayDate, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.Primary)
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Outlined.EditCalendar, contentDescription = null, tint = AppColors.Accent, modifier = Modifier.size(15.dp))
+                                }
+                                IconButton(
+                                    onClick = { shiftDate(1) },
+                                    modifier = Modifier.testTag("date_next_button"),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next day", tint = AppColors.Primary)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Daily Reports: ${dailyReports.size}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.TextDark,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                TextButton(
+                                    onClick = { selectedDateMillis = System.currentTimeMillis() },
+                                    modifier = Modifier.testTag("date_today_button"),
+                                ) {
+                                    Text("Today", fontSize = 12.sp)
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { (dailyReports.size / 10f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                                color = if (dailyReports.size >= 10) AppColors.Accent else AppColors.Primary,
+                                trackColor = AppColors.Border,
+                            )
+                        }
+                    }
+                }
+
+                // Add / Edit Report Form Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = AppColors.Surface,
+                        border = BorderStroke(
+                            if (editingReportId != null) 1.5.dp else 1.dp,
+                            if (editingReportId != null) AppColors.Accent else AppColors.Border,
+                        ),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { formExpanded = !formExpanded }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (editingReportId != null) Icons.Outlined.EditNote else Icons.Outlined.AddCircleOutline,
+                                    contentDescription = null,
+                                    tint = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (editingReportId != null) {
+                                        "Editing Report #$editingSeq ($dateKey)"
+                                    } else {
+                                        "Add Daily Report (#${dailyReports.size + 1})"
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (editingReportId != null) {
+                                    TextButton(onClick = { clearForm() }) {
+                                        Text("Cancel", fontSize = 12.sp)
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (formExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                    contentDescription = "Toggle form",
+                                    tint = AppColors.TextMuted,
+                                )
+                            }
+
+                            AnimatedVisibility(visible = formExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                ) {
+                                    HorizontalDivider(color = AppColors.Border)
+                                    Spacer(Modifier.height(12.dp))
+
+                                    Text(
+                                        text = "Equipment Tag Number & Name",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.TextMuted,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = tagText,
+                                            onValueChange = { valStr ->
+                                                tagText = valStr
+                                                val match = findEquipment(valStr)
+                                                selectedEquipment = match
+                                                if (match != null) equipNameText = match.description
+                                            },
+                                            label = { Text("Tag No.") },
+                                            placeholder = { Text("Select tag...") },
+                                            trailingIcon = {
+                                                IconButton(
+                                                    onClick = { showEquipmentPicker = true },
+                                                    modifier = Modifier.testTag("browse_equipment_button"),
+                                                ) {
+                                                    Icon(Icons.Outlined.Search, contentDescription = "Browse tags", tint = AppColors.Primary)
+                                                }
+                                            },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(5f)
+                                                .testTag("report_tag_input"),
+                                            shape = RoundedCornerShape(10.dp),
+                                        )
+                                        OutlinedTextField(
+                                            value = equipNameText,
+                                            onValueChange = { equipNameText = it },
+                                            readOnly = selectedEquipment != null,
+                                            label = { Text("Equipment Name") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(6f),
+                                            shape = RoundedCornerShape(10.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = motorSerialText,
+                                        onValueChange = { motorSerialText = it },
+                                        label = { Text("Motor Serial Number") },
+                                        placeholder = { Text("Enter serial number manually") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("report_serial_input"),
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    selectedEquipment?.takeIf { it.quickSpecSummary.isNotBlank() }?.let { eq ->
+                                        Spacer(Modifier.height(5.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Info, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = eq.quickSpecSummary,
+                                                fontSize = 11.sp,
+                                                color = AppColors.Primary,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = "Work Type Category",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.TextMuted,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    ExposedDropdownMenuBox(
+                                        expanded = workTypeDropdownExpanded,
+                                        onExpandedChange = { workTypeDropdownExpanded = !workTypeDropdownExpanded },
+                                    ) {
+                                        OutlinedTextField(
+                                            value = "${selectedWorkType.labelEn} • ${selectedWorkType.labelAr}",
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            leadingIcon = {
+                                                Icon(selectedWorkType.icon, contentDescription = null, tint = selectedWorkType.color, modifier = Modifier.size(18.dp))
+                                            },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = workTypeDropdownExpanded)
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                            shape = RoundedCornerShape(10.dp),
+                                            singleLine = true,
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = workTypeDropdownExpanded,
+                                            onDismissRequest = { workTypeDropdownExpanded = false },
+                                        ) {
+                                            WorkType.entries.forEach { wt ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Icon(wt.icon, contentDescription = null, tint = wt.color, modifier = Modifier.size(18.dp))
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                "${wt.labelEn} • ${wt.labelAr}",
+                                                                fontSize = 13.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        selectedWorkType = wt
+                                                        workTypeDropdownExpanded = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(14.dp))
+                                    val detailsDir = detectLayoutDirection(detailsText)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Work Details (English / Arabic)",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.TextMuted,
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            text = if (detailsDir == androidx.compose.ui.unit.LayoutDirection.Rtl) "RTL" else "LTR",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.Primary,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    CompositionLocalProvider(LocalLayoutDirection provides detailsDir) {
+                                        OutlinedTextField(
+                                            value = detailsText,
+                                            onValueChange = { detailsText = it },
+                                            placeholder = { Text("Write maintenance work details (English or العربية)...") },
+                                            minLines = 3,
+                                            maxLines = 6,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("report_details_input"),
+                                            shape = RoundedCornerShape(10.dp),
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(12.dp))
+                                    OutlinedButton(
+                                        onClick = { attachmentLauncher.launch(arrayOf("image/*", "application/pdf", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("add_attachments_button"),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Add attachments (${attachments.size}) — images / PDF / Excel / Word", fontSize = 12.sp)
+                                    }
+                                    attachments.forEachIndexed { idx, path ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Outlined.InsertDriveFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.Primary)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = File(path).name,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            IconButton(onClick = { attachments.removeAt(idx) }) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Spare parts used (max 10)",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.TextMuted,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = { if (spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS) spareParts.add("") },
+                                            enabled = spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS,
+                                        ) {
+                                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Add part", fontSize = 12.sp)
+                                        }
+                                    }
+                                    spareParts.forEachIndexed { idx, value ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            OutlinedTextField(
+                                                value = value,
+                                                onValueChange = { spareParts[idx] = it },
+                                                label = { Text("Spare part ${idx + 1}") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(8.dp),
+                                            )
+                                            if (spareParts.size > 1) {
+                                                IconButton(onClick = { spareParts.removeAt(idx) }) {
+                                                    Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove part", tint = Color(0xFFDC2626))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Signatures — Staff (${staffRows.size} / ${MaintenanceRepository.MAX_TECHS_PER_REPORT})",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.TextMuted,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                if (staffRows.size < MaintenanceRepository.MAX_TECHS_PER_REPORT) {
+                                                    staffRows.add(StaffDraftRow())
+                                                } else {
+                                                    scope.launch { snackbarHostState.showSnackbar("Maximum 6 maintenance staff signatures per report.") }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("add_staff_row_button"),
+                                        ) {
+                                            Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Add Person", fontSize = 12.sp)
+                                        }
+                                    }
+
+                                    staffRows.forEachIndexed { idx, row ->
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = row.code,
+                                                    onValueChange = { valStr ->
+                                                        row.code = valStr
+                                                        val emp = findEmployee(valStr)
+                                                        row.matchedEmployee = emp
+                                                        row.notFound = valStr.isNotBlank() && emp == null
+                                                    },
+                                                    label = { Text("Code #${idx + 1}") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.width(108.dp),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(
+                                                            when {
+                                                                row.matchedEmployee != null -> AppColors.SuccessBg
+                                                                row.notFound -> AppColors.ErrorBg
+                                                                else -> AppColors.Background
+                                                            },
+                                                        )
+                                                        .border(
+                                                            1.dp,
+                                                            when {
+                                                                row.matchedEmployee != null -> AppColors.SuccessBorder
+                                                                row.notFound -> Color(0xFFFCA5A5)
+                                                                else -> AppColors.Border
+                                                            },
+                                                            RoundedCornerShape(10.dp),
+                                                        )
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = row.matchedEmployee?.name ?: if (row.notFound) "Code not found" else "Enter code or pick",
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = if (row.matchedEmployee != null) FontWeight.Bold else FontWeight.Medium,
+                                                            color = when {
+                                                                row.matchedEmployee != null -> AppColors.SuccessText
+                                                                row.notFound -> AppColors.ErrorText
+                                                                else -> AppColors.TextMuted
+                                                            },
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        row.matchedEmployee?.jobTitle?.takeIf { it.isNotBlank() }?.let { jt ->
+                                                            Text(jt, fontSize = 10.5.sp, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        }
+                                                    }
+                                                    IconButton(
+                                                        onClick = { staffPickerIndex = idx },
+                                                        modifier = Modifier.testTag("pick_employee_button_$idx"),
+                                                    ) {
+                                                        Icon(Icons.Outlined.Badge, contentDescription = "Pick employee", tint = AppColors.Primary, modifier = Modifier.size(20.dp))
+                                                    }
+                                                }
+                                                if (staffRows.size > 1) {
+                                                    IconButton(onClick = { staffRows.removeAt(idx) }) {
+                                                        Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove staff", tint = Color(0xFFDC2626), modifier = Modifier.size(20.dp))
+                                                    }
+                                                }
+                                            }
+                                            // Per-technician performance slider (stored with report, not printed in PDF)
+                                            if (row.matchedEmployee != null) {
+                                                Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                                        Text("Performance Score (internal)", fontSize = 10.5.sp, color = AppColors.TextMuted)
+                                                        Spacer(Modifier.weight(1f))
+                                                        Text("${row.performanceScore.roundToInt()}%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+                                                    }
+                                                    Slider(
+                                                        value = row.performanceScore,
+                                                        onValueChange = { row.performanceScore = it },
+                                                        valueRange = 0f..100f,
+                                                        steps = 19,
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable { row.showCompliance = !row.showCompliance }
+                                                            .padding(vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            "Individual compliance ratings (Safety/Instructions/Housekeeping)",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = AppColors.Primary,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        Icon(
+                                                            if (row.showCompliance) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp),
+                                                            tint = AppColors.TextMuted,
+                                                        )
+                                                    }
+                                                    AnimatedVisibility(visible = row.showCompliance) {
+                                                        Column {
+                                                            ComplianceSlider("Safety procedure compliance", row.safetyScore) { row.safetyScore = it }
+                                                            ComplianceSlider("Supervisor instructions compliance", row.instructionScore) { row.instructionScore = it }
+                                                            ComplianceSlider("Housekeeping after work", row.housekeepingScore) { row.housekeepingScore = it }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = AppColors.Border)
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(8.dp))
+                                    Button(
+                                        onClick = { saveReport() },
+                                        enabled = !saving,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("save_report_button"),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (editingReportId != null) AppColors.Accent else AppColors.Primary,
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        if (saving) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(if (editingReportId != null) Icons.Outlined.Check else Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (editingReportId != null) "Update Maintenance Report" else "Save & Archive Report",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.5.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Archived Header
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Archived on $dateKey (${dailyReports.size})",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.TextDark,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (dailyReports.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = { exportDailyPdf() },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = AppColors.WhatsApp.copy(alpha = 0.14f),
+                                    contentColor = AppColors.WhatsApp,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Export PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                if (loading) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AppColors.Primary)
+                        }
+                    }
+                } else if (dailyReports.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Outlined.Assignment,
+                            title = "No Reports Yet for $dateKey",
+                            subtitle = "Fill out the form above to archive maintenance reports for this date.",
+                        )
+                    }
+                } else {
+                    items(dailyReports, key = { it.id }) { report ->
+                        DailyReportCard(
+                            report = report,
+                            onEdit = { startEdit(report) },
+                            onDelete = { deleteCandidate = report },
+                        )
+                    }
+                }
+
+                item { Spacer(Modifier.height(12.dp)) }
+            }
+        }
+    }
+
+    if (showEquipmentPicker) {
+        EquipmentPickerSheet(
+            equipmentList = equipmentList,
+            onDismiss = { showEquipmentPicker = false },
+            onSelect = { eq ->
+                selectedEquipment = eq
+                tagText = eq.tag
+                equipNameText = eq.description
+                showEquipmentPicker = false
+            },
+        )
+    }
+
+    staffPickerIndex?.let { idx ->
+        EmployeePickerSheet(
+            employees = employees,
+            onDismiss = { staffPickerIndex = null },
+            onSelect = { emp ->
+                if (idx in staffRows.indices) {
+                    staffRows[idx].code = emp.codeNo
+                    staffRows[idx].matchedEmployee = emp
+                    staffRows[idx].notFound = false
+                }
+                staffPickerIndex = null
+            },
+        )
+    }
+
+    deleteCandidate?.let { report ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("Delete Report?") },
+            text = { Text("Delete Report #${report.dailySeq} (${report.equipmentTag}) from ${report.reportDate}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteCandidate = null
+                        scope.launch {
+                            repository.deleteReport(report.id)
+                            if (editingReportId == report.id) clearForm()
+                            dailyReports = repository.getReportsByDate(dateKey)
+                            onDataChanged()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C)),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pdfSheetFile?.let { file ->
+        PdfActionsSheet(
+            pdfFile = file,
+            title = "Daily Maintenance Report ($dateKey)",
+            shareMessage = "Daily Maintenance Report — $dateKey (${dailyReports.size} entries).",
+            pdfService = pdfService,
+            onDismiss = { pdfSheetFile = null },
+            onNoViewer = {
+                scope.launch {
+                    snackbarHostState.showSnackbar("No PDF viewer app found. Use Share to open or save.")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ComplianceSlider(label: String, value: Float, onChanged: (Float) -> Unit) {
+    Column {
+        Text("$label: ${value.roundToInt()}%", fontSize = 11.sp, color = AppColors.TextDark)
+        Slider(value = value, onValueChange = onChanged, valueRange = 0f..100f, steps = 19)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DailyReportCard(
+    report: MaintenanceReport,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val dir = detectLayoutDirection(report.workDetails)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = AppColors.Surface,
+        border = BorderStroke(1.dp, AppColors.Border),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    text = "#${report.dailySeq}",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(AppColors.Primary)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(report.equipmentTag, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+                    Text(report.equipmentName, fontSize = 12.5.sp, color = AppColors.TextMuted)
+                }
+                WorkTypeBadge(workType = report.workType, compact = true)
+            }
+            if (report.motorSerialNumber.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text("S/N: ${report.motorSerialNumber}", fontSize = 11.sp, color = AppColors.TextMuted, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides dir) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AppColors.Background)
+                        .padding(10.dp),
+                ) {
+                    Text(report.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
+                }
+            }
+            if (report.spareParts.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text("Spare parts: ${report.spareParts.joinToString(", ")}", fontSize = 11.sp, color = AppColors.TextMuted)
+            }
+            if (report.attachments.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text("${report.attachments.size} attachment(s)", fontSize = 11.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                report.technicians.forEach { t ->
+                    Text(
+                        text = "[${t.codeNo}] ${t.name}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AppColors.TextDark,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(AppColors.Primary.copy(alpha = 0.06f))
+                            .border(1.dp, AppColors.Border, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onEdit) {
+                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Edit", fontSize = 12.sp)
+                }
+                TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFB91C1C))) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Delete", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+private suspend fun copyAttachmentsToPrivateStorage(context: Context, uris: List<Uri>): List<String> =
+    withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, "report_attachments").apply { mkdirs() }
+        val result = mutableListOf<String>()
+        uris.forEach { uri ->
+            try {
+                var displayName = "attachment"
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) displayName = c.getString(0) ?: displayName
+                }
+                val safe = "${System.currentTimeMillis()}_${displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")}"
+                val target = File(dir, safe)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (target.exists() && target.length() > 0) result.add(target.absolutePath)
+            } catch (_: Exception) {
+                // Skip unreadable uri
+            }
+        }
+        result
+    }

@@ -1,0 +1,6 @@
+{
+  "name": "REPORT",
+  "description": "Electrical maintenance reporting system for cement plants with daily logs, equipment history, employee evaluation KPIs, attendance tracking, lubrication schedules, master data, Excel/CSV import, JSON backup, and PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

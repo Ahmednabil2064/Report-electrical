@@ -1,0 +1,184 @@
+package com.example.report.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface EquipmentDao {
+    @Query("SELECT * FROM equipment ORDER BY tag ASC")
+    fun observeAll(): Flow<List<EquipmentEntity>>
+
+    @Query("SELECT * FROM equipment ORDER BY tag ASC")
+    suspend fun getAll(): List<EquipmentEntity>
+
+    @Query("SELECT COUNT(*) FROM equipment")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: EquipmentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<EquipmentEntity>)
+
+    @Query("DELETE FROM equipment WHERE tag = :tag")
+    suspend fun deleteByTag(tag: String)
+}
+
+@Dao
+interface EmployeeDao {
+    @Query("SELECT * FROM employees ORDER BY CAST(code_no AS INTEGER) ASC, name ASC")
+    fun observeAll(): Flow<List<EmployeeEntity>>
+
+    @Query("SELECT * FROM employees ORDER BY CAST(code_no AS INTEGER) ASC, name ASC")
+    suspend fun getAll(): List<EmployeeEntity>
+
+    @Query("SELECT COUNT(*) FROM employees")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: EmployeeEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<EmployeeEntity>)
+
+    @Query("DELETE FROM employees WHERE code_no = :codeNo")
+    suspend fun deleteByCode(codeNo: String)
+}
+
+@Dao
+interface ReportDao {
+    @Query("SELECT * FROM reports WHERE report_date = :date ORDER BY daily_seq ASC, id ASC")
+    suspend fun getByDate(date: String): List<ReportEntity>
+
+    @Query("SELECT * FROM reports WHERE LOWER(equipment_tag) = LOWER(:tag) ORDER BY report_date DESC, daily_seq DESC, id DESC")
+    suspend fun getByEquipmentTag(tag: String): List<ReportEntity>
+
+    @Query("SELECT * FROM reports WHERE LOWER(equipment_tag) = LOWER(:tag) AND work_type = :workType ORDER BY report_date DESC, daily_seq DESC, id DESC")
+    suspend fun getByEquipmentTagAndWorkType(tag: String, workType: String): List<ReportEntity>
+
+    @Query("""
+        SELECT DISTINCT r.* FROM reports r
+        INNER JOIN report_technicians rt ON rt.report_id = r.id
+        WHERE (LOWER(rt.code_no) = LOWER(:codeNo) OR (rt.sap_no != '' AND LOWER(rt.sap_no) = LOWER(:sapOrCode)))
+        ORDER BY r.report_date DESC, r.daily_seq DESC, r.id DESC
+    """)
+    suspend fun getByEmployee(codeNo: String, sapOrCode: String): List<ReportEntity>
+
+    @Query("SELECT * FROM reports ORDER BY id ASC")
+    suspend fun getAll(): List<ReportEntity>
+
+    @Query("SELECT * FROM reports WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ReportEntity?
+
+    @Query("SELECT COALESCE(MAX(daily_seq), 0) FROM reports WHERE report_date = :date")
+    suspend fun getMaxSeqForDate(date: String): Int
+
+    @Query("SELECT COUNT(*) FROM reports")
+    suspend fun countAll(): Int
+
+    @Query("SELECT DISTINCT equipment_tag FROM reports ORDER BY equipment_tag ASC")
+    suspend fun getTagsWithReports(): List<String>
+
+    @Insert
+    suspend fun insert(report: ReportEntity): Long
+
+    @Update
+    suspend fun update(report: ReportEntity)
+
+    @Query("UPDATE reports SET daily_seq = :seq WHERE id = :id")
+    suspend fun updateSeq(id: Long, seq: Int)
+
+    @Query("DELETE FROM reports WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM reports")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ReportTechnicianDao {
+    @Query("SELECT * FROM report_technicians WHERE report_id IN (:reportIds) ORDER BY position_order ASC, id ASC")
+    suspend fun getForReports(reportIds: List<Long>): List<ReportTechnicianEntity>
+
+    @Query("SELECT * FROM report_technicians ORDER BY id ASC")
+    suspend fun getAll(): List<ReportTechnicianEntity>
+
+    @Insert
+    suspend fun insertAll(techs: List<ReportTechnicianEntity>)
+
+    @Query("DELETE FROM report_technicians WHERE report_id = :reportId")
+    suspend fun deleteForReport(reportId: Long)
+
+    @Query("DELETE FROM report_technicians")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface AttendanceDao {
+    @Query("SELECT * FROM attendance WHERE employee_code = :code AND (:fromDate IS NULL OR attendance_date >= :fromDate) AND (:toDate IS NULL OR attendance_date <= :toDate) ORDER BY attendance_date DESC")
+    suspend fun getForEmployee(code: String, fromDate: String?, toDate: String?): List<AttendanceEntity>
+
+    @Query("SELECT * FROM attendance ORDER BY id ASC")
+    suspend fun getAll(): List<AttendanceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(record: AttendanceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(records: List<AttendanceEntity>)
+}
+
+@Dao
+interface LubricationDao {
+    @Query("SELECT * FROM lubrication ORDER BY tag ASC LIMIT 150")
+    suspend fun getAll(): List<LubricationEntity>
+
+    @Query("SELECT * FROM lubrication WHERE LOWER(tag) = LOWER(:tag) LIMIT 1")
+    suspend fun getByTag(tag: String): LubricationEntity?
+
+    @Query("SELECT COUNT(*) FROM lubrication")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(record: LubricationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(records: List<LubricationEntity>)
+
+    @Query("UPDATE lubrication SET last_grease_at = :timestamp, updated_at = :timestamp WHERE tag = :tag")
+    suspend fun confirmLubrication(tag: String, timestamp: String)
+}
+
+@Dao
+interface EvaluationDao {
+    @Query("SELECT * FROM evaluations WHERE LOWER(employee_code) = LOWER(:code) LIMIT 1")
+    suspend fun getForEmployee(code: String): EvaluationEntity?
+
+    @Query("SELECT * FROM evaluations")
+    suspend fun getAll(): List<EvaluationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(eval: EvaluationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(evals: List<EvaluationEntity>)
+}
+
+@Dao
+interface WorkCategoryDao {
+    @Query("SELECT * FROM work_categories ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<WorkCategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(item: WorkCategoryEntity): Long
+
+    @Update
+    suspend fun update(item: WorkCategoryEntity)
+
+    @Query("UPDATE work_categories SET is_active = 0, updated_at = :updatedAt WHERE id = :id")
+    suspend fun deactivate(id: Long, updatedAt: String)
+}
