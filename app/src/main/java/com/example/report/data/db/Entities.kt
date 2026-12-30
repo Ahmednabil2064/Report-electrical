@@ -22,6 +22,8 @@ data class EquipmentEntity(
     val make: String = "",
     @ColumnInfo(name = "stock_qty") val stockQty: String = "",
     val notes: String = "",
+    @ColumnInfo(name = "serial_number") val serialNumber: String = "",
+    @ColumnInfo(name = "sap_code") val sapCode: String = "",
 )
 
 @Entity(tableName = "employees")
@@ -114,6 +116,15 @@ data class LubricationEntity(
     @ColumnInfo(name = "interval_hours") val intervalHours: Double = 0.0,
     @ColumnInfo(name = "last_grease_at") val lastGreaseAt: String = "",
     @ColumnInfo(name = "updated_at") val updatedAt: String,
+    @ColumnInfo(name = "total_quantity_grams") val totalQuantityGrams: Double = 0.0,
+    @ColumnInfo(name = "dose_quantity_grams") val doseQuantityGrams: Double = 0.0,
+    @ColumnInfo(name = "total_doses") val totalDoses: Int = 1,
+    @ColumnInfo(name = "completed_doses") val completedDoses: Int = 0,
+    @ColumnInfo(name = "dose_interval_hours") val doseIntervalHours: Double = 0.0,
+    @ColumnInfo(name = "first_dose_at") val firstDoseAt: String = "",
+    @ColumnInfo(name = "second_dose_at") val secondDoseAt: String = "",
+    @ColumnInfo(name = "next_dose_at") val nextDoseAt: String = "",
+    @ColumnInfo(name = "dose_history") val doseHistory: String = "[]",
 )
 
 @Entity(tableName = "evaluations")
@@ -133,6 +144,94 @@ data class WorkCategoryEntity(
     val name: String,
     val description: String = "",
     @ColumnInfo(name = "is_active") val isActive: Int = 1,
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: String,
+)
+
+@Entity(
+    tableName = "vibration_records",
+    indices = [
+        Index(value = ["equipment_tag"]),
+        Index(value = ["recorded_date"]),
+    ],
+)
+data class VibrationRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "equipment_tag") val equipmentTag: String,
+    @ColumnInfo(name = "equipment_name") val equipmentName: String = "",
+    @ColumnInfo(name = "recorded_date") val recordedDate: String,
+    @ColumnInfo(name = "recorded_at") val recordedAt: String,
+    @ColumnInfo(name = "machine_group") val machineGroup: String = "GROUP_2",
+    val foundation: String = "RIGID",
+    @ColumnInfo(name = "velocity_mms") val velocityMms: Double = 0.0,
+    @ColumnInfo(name = "velocity_nde_mms") val velocityNdeMms: Double = 0.0,
+    @ColumnInfo(name = "acceleration_g") val accelerationG: Double = 0.0,
+    @ColumnInfo(name = "acceleration_nde_g") val accelerationNdeG: Double = 0.0,
+    @ColumnInfo(name = "displacement_um") val displacementUm: Double = 0.0,
+    @ColumnInfo(name = "bearing_temp_c") val bearingTempC: String = "",
+    @ColumnInfo(name = "overall_zone") val overallZone: String = "NORMAL",
+    val notes: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+)
+
+@Entity(
+    tableName = "insulation_tests",
+    indices = [
+        Index(value = ["equipment_tag"]),
+        Index(value = ["test_date"]),
+    ],
+)
+data class InsulationTestEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "equipment_tag") val equipmentTag: String,
+    @ColumnInfo(name = "equipment_name") val equipmentName: String = "",
+    @ColumnInfo(name = "test_date") val testDate: String,
+    @ColumnInfo(name = "test_voltage") val testVoltage: String = "1000V",
+    @ColumnInfo(name = "temperature_c") val temperatureC: String = "",
+    @ColumnInfo(name = "tester_name") val testerName: String = "",
+    @ColumnInfo(name = "ue_value") val ueValue: String = "",
+    @ColumnInfo(name = "ue_unit") val ueUnit: String = "MΩ",
+    @ColumnInfo(name = "ue_dar") val ueDar: String = "",
+    @ColumnInfo(name = "ve_value") val veValue: String = "",
+    @ColumnInfo(name = "ve_unit") val veUnit: String = "MΩ",
+    @ColumnInfo(name = "ve_dar") val veDar: String = "",
+    @ColumnInfo(name = "we_value") val weValue: String = "",
+    @ColumnInfo(name = "we_unit") val weUnit: String = "MΩ",
+    @ColumnInfo(name = "we_dar") val weDar: String = "",
+    @ColumnInfo(name = "uv_value") val uvValue: String = "",
+    @ColumnInfo(name = "uv_unit") val uvUnit: String = "MΩ",
+    @ColumnInfo(name = "uv_dar") val uvDar: String = "",
+    @ColumnInfo(name = "vw_value") val vwValue: String = "",
+    @ColumnInfo(name = "vw_unit") val vwUnit: String = "MΩ",
+    @ColumnInfo(name = "vw_dar") val vwDar: String = "",
+    @ColumnInfo(name = "wu_value") val wuValue: String = "",
+    @ColumnInfo(name = "wu_unit") val wuUnit: String = "MΩ",
+    @ColumnInfo(name = "wu_dar") val wuDar: String = "",
+    @ColumnInfo(name = "cont_u1_u2") val contU1U2: String = "",
+    @ColumnInfo(name = "cont_v1_v2") val contV1V2: String = "",
+    @ColumnInfo(name = "cont_w1_w2") val contW1W2: String = "",
+    @ColumnInfo(name = "cont_status") val contStatus: String = "PASS",
+    val notes: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+)
+
+@Entity(
+    tableName = "maintenance_schedule",
+    indices = [
+        Index(value = ["scheduled_date"]),
+        Index(value = ["equipment_tag"]),
+    ],
+)
+data class ScheduledTaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "scheduled_date") val scheduledDate: String,
+    @ColumnInfo(name = "task_type") val taskType: String = "PM",
+    @ColumnInfo(name = "equipment_tag") val equipmentTag: String = "",
+    @ColumnInfo(name = "equipment_name") val equipmentName: String = "",
+    val title: String,
+    val notes: String = "",
+    @ColumnInfo(name = "is_completed") val isCompleted: Int = 0,
+    @ColumnInfo(name = "reminder_enabled") val reminderEnabled: Int = 1,
     @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String,
 )

@@ -105,24 +105,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.report.data.model.AttendanceRecord
+import com.example.report.data.model.AttendanceStatus
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EquipmentItem
 import com.example.report.data.model.MaintenanceReport
 import com.example.report.data.model.ReportTechnician
+import com.example.report.data.model.ShiftCycle
 import com.example.report.data.model.WorkType
 import com.example.report.data.model.detectLayoutDirection
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AreaA1TeamStatusCard
+import com.example.report.ui.components.AttendanceStatusPickerDialog
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.CircularGauge
 import com.example.report.ui.components.EmployeePickerSheet
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
+import com.example.report.ui.components.FeedbackHelper
 import com.example.report.ui.components.FormSectionHeader
 import com.example.report.ui.components.PdfActionsSheet
 import com.example.report.ui.components.SectionCard
 import com.example.report.ui.components.StatTile
 import com.example.report.ui.components.TagChip
+import com.example.report.ui.components.TopBarExportActions
 import com.example.report.ui.components.WorkTypeBadge
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.MonoFontFamily
@@ -161,6 +168,7 @@ fun DailyReportsScreen(
     employees: List<Employee>,
     repository: MaintenanceRepository,
     pdfService: PdfService,
+    refreshToken: Int = 0,
     onDataChanged: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -199,15 +207,27 @@ fun DailyReportsScreen(
     var deleteCandidate by remember { mutableStateOf<MaintenanceReport?>(null) }
     var pdfSheetFile by remember { mutableStateOf<File?>(null) }
 
+    // Area - A1 (Crushers & Kiln) live team attendance status for the active report date
+    var dateAttendance by remember { mutableStateOf<Map<String, AttendanceRecord>>(emptyMap()) }
+    var editTeamMember by remember { mutableStateOf<Pair<Employee, AttendanceRecord?>?>(null) }
+
+    val areaA1Employees = remember(employees) {
+        employees.filter { ShiftCycle.isAreaA1Employee(it) }
+    }
+    val areaA1TeamStatus = remember(areaA1Employees, dateAttendance) {
+        areaA1Employees.map { emp -> emp to dateAttendance[emp.codeNo] }
+    }
+
     fun loadReports() {
         scope.launch {
             loading = true
             dailyReports = repository.getReportsByDate(dateKey)
+            dateAttendance = repository.getAttendanceForDate(dateKey).associateBy { it.employeeCode }
             loading = false
         }
     }
 
-    LaunchedEffect(dateKey) { loadReports() }
+    LaunchedEffect(dateKey, refreshToken) { loadReports() }
 
     val uniqueCrewCount = remember(dailyReports) {
         dailyReports.flatMap { it.technicians }.map { it.codeNo.lowercase(Locale.ROOT) }.toSet().size
@@ -326,10 +346,12 @@ fun DailyReportsScreen(
         val details = detailsText.trim()
 
         if (tag.isEmpty()) {
+            FeedbackHelper.playErrorSoundAndHaptic(context)
             scope.launch { snackbarHostState.showSnackbar("Please select or enter an Equipment Tag Number.") }
             return
         }
         if (details.isEmpty()) {
+            FeedbackHelper.playErrorSoundAndHaptic(context)
             scope.launch { snackbarHostState.showSnackbar("Please enter maintenance work details (English or Arabic).") }
             return
         }
@@ -341,6 +363,7 @@ fun DailyReportsScreen(
             if (code.isEmpty()) continue
             val emp = row.matchedEmployee ?: findEmployee(code)
             if (emp == null) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
                 scope.launch {
                     snackbarHostState.showSnackbar("Employee code \"$code\" not found. Check code or add in Data tab.")
                 }
@@ -363,6 +386,7 @@ fun DailyReportsScreen(
             }
         }
         if (techs.isEmpty()) {
+            FeedbackHelper.playErrorSoundAndHaptic(context)
             scope.launch { snackbarHostState.showSnackbar("Please add at least 1 maintenance employee code to sign.") }
             return
         }
@@ -395,6 +419,7 @@ fun DailyReportsScreen(
                     if (isEdit) "Report updated successfully." else "Report archived (${dailyReports.size} for $dateKey).",
                 )
             } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
                 snackbarHostState.showSnackbar("Failed to save report: ${e.message}")
             } finally {
                 saving = false
@@ -404,7 +429,11 @@ fun DailyReportsScreen(
 
     fun exportDailyPdf() {
         scope.launch {
-            val file = pdfService.generateDailyReportPdf(dateKey, dailyReports)
+            val file = pdfService.generateDailyReportPdf(
+                date = dateKey,
+                reports = dailyReports,
+                areaA1TeamStatus = areaA1TeamStatus,
+            )
             pdfSheetFile = file
         }
     }
@@ -417,26 +446,21 @@ fun DailyReportsScreen(
                 title = "Daily Maintenance Log",
                 subtitle = "National Cement Company (NCC)",
                 actions = {
-                    IconButton(
-                        onClick = { exportDailyPdf() },
-                        modifier = Modifier.testTag("daily_export_pdf_button"),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Outlined.PictureAsPdf,
-                                contentDescription = "Export PDF / Share",
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
+                    TopBarExportActions(
+                        pdfTestTag = "daily_export_pdf_button",
+                        whatsappTestTag = "daily_share_whatsapp_button",
+                        onExportPdf = { exportDailyPdf() },
+                        onShareWhatsApp = {
+                            scope.launch {
+                                val file = pdfService.generateDailyReportPdf(
+                                    date = dateKey,
+                                    reports = dailyReports,
+                                    areaA1TeamStatus = areaA1TeamStatus,
+                                )
+                                pdfService.sharePdfToWhatsApp(file, "Daily Maintenance Report ($dateKey) — ${dailyReports.size} entries.")
+                            }
+                        },
+                    )
                 },
                 bottomContent = {
                     // Embedded precision date strip inside hero header
@@ -592,6 +616,17 @@ fun DailyReportsScreen(
                             }
                         }
                     }
+                }
+
+                // Area - A1 Team Status (Crushers & Kiln) with color-coded statuses & inline edit
+                item {
+                    AreaA1TeamStatusCard(
+                        dateKey = dateKey,
+                        teamStatus = areaA1TeamStatus,
+                        onEditEmployeeStatus = { emp, rec ->
+                            editTeamMember = emp to rec
+                        },
+                    )
                 }
 
                 // Add / Edit Report Form Card
@@ -821,7 +856,7 @@ fun DailyReportsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "Maintenance details (English / العربية)",
+                                            text = "Maintenance details",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = AppColors.TextMuted,
@@ -837,7 +872,7 @@ fun DailyReportsScreen(
                                         OutlinedTextField(
                                             value = detailsText,
                                             onValueChange = { detailsText = it },
-                                            placeholder = { Text("Write maintenance work details (English or العربية)...") },
+                                            placeholder = { Text("Write maintenance work details...") },
                                             minLines = 3,
                                             maxLines = 6,
                                             modifier = Modifier
@@ -963,6 +998,7 @@ fun DailyReportsScreen(
                                                     if (staffRows.size < MaintenanceRepository.MAX_TECHS_PER_REPORT) {
                                                         staffRows.add(StaffDraftRow())
                                                     } else {
+                                                        FeedbackHelper.playErrorSoundAndHaptic(context)
                                                         scope.launch { snackbarHostState.showSnackbar("Maximum 6 maintenance staff signatures per report.") }
                                                     }
                                                 },
@@ -1245,6 +1281,35 @@ fun DailyReportsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    editTeamMember?.let { (emp, rec) ->
+        AttendanceStatusPickerDialog(
+            employee = emp,
+            dateKey = dateKey,
+            currentStatus = AttendanceStatus.fromStored(rec?.status),
+            currentNotes = rec?.notes.orEmpty(),
+            onDismiss = { editTeamMember = null },
+            onSelect = { newStatus, notes ->
+                editTeamMember = null
+                scope.launch {
+                    repository.saveAttendance(
+                        employeeCode = emp.codeNo,
+                        date = dateKey,
+                        status = newStatus.key,
+                        notes = notes,
+                    )
+                    dateAttendance = repository.getAttendanceForDate(dateKey).associateBy { it.employeeCode }
+                    onDataChanged()
+                    if (newStatus.isAlert) {
+                        FeedbackHelper.playWarningChime(context)
+                    } else {
+                        FeedbackHelper.playSuccessChime()
+                    }
+                    snackbarHostState.showSnackbar("${emp.name} → ${newStatus.labelEn} ($dateKey)")
+                }
             },
         )
     }

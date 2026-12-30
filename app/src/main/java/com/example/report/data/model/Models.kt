@@ -137,6 +137,8 @@ data class EquipmentItem(
     val make: String = "",
     val stockQty: String = "",
     val notes: String = "",
+    val serialNumber: String = "",
+    val sapCode: String = "",
 ) {
     val quickSpecSummary: String
         get() = buildList {
@@ -213,6 +215,15 @@ data class LubricationRecord(
     val intervalHours: Double = 0.0,
     val lastGreaseAt: String = "",
     val updatedAt: String = "",
+    val totalQuantityGrams: Double = 0.0,
+    val doseQuantityGrams: Double = 0.0,
+    val totalDoses: Int = 1,
+    val completedDoses: Int = 0,
+    val doseIntervalHours: Double = 0.0,
+    val firstDoseAt: String = "",
+    val secondDoseAt: String = "",
+    val nextDoseAt: String = "",
+    val doseHistory: List<String> = emptyList(),
 )
 
 data class WorkCategory(
@@ -220,6 +231,209 @@ data class WorkCategory(
     val name: String,
     val description: String = "",
     val isActive: Boolean = true,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+// ---------- Vibration (ISO 20816-3 / 10816-3) ----------
+enum class VibrationZone(
+    val key: String,
+    val labelEn: String,
+    val descriptionEn: String,
+    val colorHex: Long,
+) {
+    NORMAL("NORMAL", "Normal (Zone A/B)", "Acceptable for continuous operation", 0xFF16A34A),
+    WARNING("WARNING", "Warning (Zone C)", "Restricted operation — schedule inspection", 0xFFD97706),
+    DANGER("DANGER", "Danger (Zone D)", "Damage risk — stop & investigate immediately", 0xFFDC2626);
+
+    val color: Color get() = Color(colorHex)
+
+    companion object {
+        fun fromKey(key: String): VibrationZone =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: NORMAL
+    }
+}
+
+enum class IsoMachineGroup(
+    val key: String,
+    val titleEn: String,
+    val subtitleEn: String,
+    val rigidNormalMax: Double,
+    val rigidWarningMax: Double,
+    val flexNormalMax: Double,
+    val flexWarningMax: Double,
+) {
+    GROUP_2(
+        key = "GROUP_2",
+        titleEn = "Group 2 • Medium (15–300 kW)",
+        subtitleEn = "Standard electric motors & industrial machines",
+        rigidNormalMax = 2.8,
+        rigidWarningMax = 4.5,
+        flexNormalMax = 4.5,
+        flexWarningMax = 7.1,
+    ),
+    GROUP_1(
+        key = "GROUP_1",
+        titleEn = "Group 1 • Large (>300 kW)",
+        subtitleEn = "Large kiln, mill & fan drives",
+        rigidNormalMax = 4.5,
+        rigidWarningMax = 7.1,
+        flexNormalMax = 7.1,
+        flexWarningMax = 11.0,
+    ),
+    GROUP_3(
+        key = "GROUP_3",
+        titleEn = "Group 3 • Pumps & Blowers",
+        subtitleEn = "Rigid/multistage centrifugal machines >15 kW",
+        rigidNormalMax = 2.3,
+        rigidWarningMax = 4.5,
+        flexNormalMax = 3.5,
+        flexWarningMax = 7.1,
+    );
+
+    fun normalMax(flexible: Boolean): Double = if (flexible) flexNormalMax else rigidNormalMax
+    fun warningMax(flexible: Boolean): Double = if (flexible) flexWarningMax else rigidWarningMax
+
+    fun evaluateVelocity(mmPerSec: Double, flexible: Boolean): VibrationZone {
+        val n = normalMax(flexible)
+        val w = warningMax(flexible)
+        return when {
+            mmPerSec <= n -> VibrationZone.NORMAL
+            mmPerSec <= w -> VibrationZone.WARNING
+            else -> VibrationZone.DANGER
+        }
+    }
+
+    companion object {
+        fun fromKey(key: String): IsoMachineGroup =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: GROUP_2
+    }
+}
+
+object VibrationThresholds {
+    // Overall vibration displacement (µm p-p) indicative IEC / ISO severity limits
+    const val DISPLACEMENT_NORMAL_MAX = 40.0
+    const val DISPLACEMENT_WARNING_MAX = 80.0
+
+    // Bearing high-frequency acceleration (g RMS) indicative limits
+    const val ACCEL_G_NORMAL_MAX = 0.5
+    const val ACCEL_G_WARNING_MAX = 1.0
+
+    fun evaluateDisplacement(um: Double): VibrationZone = when {
+        um <= DISPLACEMENT_NORMAL_MAX -> VibrationZone.NORMAL
+        um <= DISPLACEMENT_WARNING_MAX -> VibrationZone.WARNING
+        else -> VibrationZone.DANGER
+    }
+
+    fun evaluateAccelerationG(g: Double): VibrationZone = when {
+        g <= ACCEL_G_NORMAL_MAX -> VibrationZone.NORMAL
+        g <= ACCEL_G_WARNING_MAX -> VibrationZone.WARNING
+        else -> VibrationZone.DANGER
+    }
+
+    fun worstZone(vararg zones: VibrationZone): VibrationZone = when {
+        zones.any { it == VibrationZone.DANGER } -> VibrationZone.DANGER
+        zones.any { it == VibrationZone.WARNING } -> VibrationZone.WARNING
+        else -> VibrationZone.NORMAL
+    }
+}
+
+data class VibrationRecord(
+    val id: Long = 0L,
+    val equipmentTag: String,
+    val equipmentName: String = "",
+    val recordedDate: String,
+    val recordedAt: String,
+    val machineGroup: IsoMachineGroup = IsoMachineGroup.GROUP_2,
+    val isFlexibleFoundation: Boolean = false,
+    val velocityDeMms: Double = 0.0,
+    val velocityNdeMms: Double = 0.0,
+    val accelerationDeG: Double = 0.0,
+    val accelerationNdeG: Double = 0.0,
+    val displacementUm: Double = 0.0,
+    val bearingTempC: String = "",
+    val overallZone: VibrationZone = VibrationZone.NORMAL,
+    val notes: String = "",
+    val createdAt: String = "",
+)
+
+// ---------- Insulation Resistance Test (Megger / IEEE 43) ----------
+enum class ResistanceUnit(val symbol: String) {
+    MEGA_OHM("MΩ"),
+    GIGA_OHM("GΩ");
+
+    companion object {
+        fun fromSymbol(s: String): ResistanceUnit =
+            if (s.trim().startsWith("G", ignoreCase = true)) GIGA_OHM else MEGA_OHM
+    }
+}
+
+data class InsulationReading(
+    val value: String = "",
+    val unit: ResistanceUnit = ResistanceUnit.MEGA_OHM,
+    val dar: String = "",
+) {
+    fun darStatus(): Pair<String, Color>? {
+        val d = dar.trim().toDoubleOrNull() ?: return null
+        return when {
+            d < 1.0 -> "Dangerous (<1.0)" to Color(0xFFDC2626)
+            d < 1.25 -> "Questionable" to Color(0xFFD97706)
+            d < 1.6 -> "Good" to Color(0xFF0284C7)
+            else -> "Excellent" to Color(0xFF16A34A)
+        }
+    }
+}
+
+data class InsulationTestRecord(
+    val id: Long = 0L,
+    val equipmentTag: String,
+    val equipmentName: String = "",
+    val testDate: String,
+    val testVoltage: String = "1000V",
+    val temperatureC: String = "",
+    val testerName: String = "",
+    val ue: InsulationReading = InsulationReading(),
+    val ve: InsulationReading = InsulationReading(),
+    val we: InsulationReading = InsulationReading(),
+    val uv: InsulationReading = InsulationReading(),
+    val vw: InsulationReading = InsulationReading(),
+    val wu: InsulationReading = InsulationReading(),
+    val contU1U2: String = "",
+    val contV1V2: String = "",
+    val contW1W2: String = "",
+    val contStatus: String = "PASS",
+    val notes: String = "",
+    val createdAt: String = "",
+)
+
+// ---------- Preventive Maintenance & Pending Works Schedule ----------
+enum class ScheduledTaskType(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String,
+    val colorHex: Long,
+) {
+    PREVENTIVE("PM", "صيانة وقائية", "Preventive Maintenance", 0xFF0284C7),
+    PENDING("PENDING", "عمل معلق", "Pending Work", 0xFFD97706);
+
+    val color: Color get() = Color(colorHex)
+
+    companion object {
+        fun fromKey(key: String): ScheduledTaskType =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: PREVENTIVE
+    }
+}
+
+data class ScheduledTask(
+    val id: Long = 0L,
+    val scheduledDate: String, // YYYY-MM-DD
+    val taskType: ScheduledTaskType = ScheduledTaskType.PREVENTIVE,
+    val equipmentTag: String = "",
+    val equipmentName: String = "",
+    val title: String,
+    val notes: String = "",
+    val isCompleted: Boolean = false,
+    val reminderEnabled: Boolean = true,
     val createdAt: String = "",
     val updatedAt: String = "",
 )

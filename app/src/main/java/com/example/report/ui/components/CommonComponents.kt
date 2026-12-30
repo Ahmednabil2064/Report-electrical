@@ -1,5 +1,6 @@
 package com.example.report.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -227,6 +229,68 @@ fun BrandedTopBar(
 }
 
 @Composable
+fun TopBarExportActions(
+    onExportPdf: () -> Unit,
+    onShareWhatsApp: () -> Unit,
+    enabled: Boolean = true,
+    pdfTestTag: String = "export_pdf_button",
+    whatsappTestTag: String = "share_whatsapp_button",
+) {
+    val waInteraction = remember { MutableInteractionSource() }
+    val pdfInteraction = remember { MutableInteractionSource() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = onShareWhatsApp,
+            enabled = enabled,
+            interactionSource = waInteraction,
+            modifier = Modifier
+                .interactivePress(waInteraction, pressedScale = 0.9f)
+                .testTag(whatsappTestTag),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AppColors.WhatsApp.copy(alpha = if (enabled) 0.88f else 0.28f))
+                    .border(1.dp, Color.White.copy(alpha = if (enabled) 0.3f else 0.1f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = "Share PDF via WhatsApp",
+                    tint = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        IconButton(
+            onClick = onExportPdf,
+            enabled = enabled,
+            interactionSource = pdfInteraction,
+            modifier = Modifier
+                .interactivePress(pdfInteraction, pressedScale = 0.9f)
+                .testTag(pdfTestTag),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = if (enabled) 0.16f else 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = if (enabled) 0.25f else 0.1f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PictureAsPdf,
+                    contentDescription = "Export PDF / Share",
+                    tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
     stripeColor: Color? = null,
@@ -234,11 +298,14 @@ fun SectionCard(
     containerColor: Color = AppColors.Surface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val animBorder by animateColorAsState(borderColor, tween(240), label = "card_border")
+    val animContainer by animateColorAsState(containerColor, tween(240), label = "card_container")
+    val animStripe by animateColorAsState(stripeColor ?: Color.Transparent, tween(240), label = "card_stripe")
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        color = animContainer,
+        border = BorderStroke(1.dp, animBorder),
         shadowElevation = 1.dp,
     ) {
         if (stripeColor != null) {
@@ -247,7 +314,7 @@ fun SectionCard(
                     modifier = Modifier
                         .width(4.5.dp)
                         .fillMaxHeight()
-                        .background(stripeColor),
+                        .background(animStripe),
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -588,7 +655,9 @@ fun EquipmentPickerSheet(
                 item.tag.lowercase(Locale.ROOT).contains(q) ||
                     item.description.lowercase(Locale.ROOT).contains(q) ||
                     item.make.lowercase(Locale.ROOT).contains(q) ||
-                    item.bearingDe.lowercase(Locale.ROOT).contains(q)
+                    item.bearingDe.lowercase(Locale.ROOT).contains(q) ||
+                    item.serialNumber.lowercase(Locale.ROOT).contains(q) ||
+                    item.sapCode.lowercase(Locale.ROOT).contains(q)
             }
         }
     }
@@ -710,6 +779,19 @@ fun EquipmentPickerSheet(
                                         fontFamily = MonoFontFamily,
                                         fontSize = 10.5.sp,
                                         color = AppColors.TextMuted,
+                                    )
+                                }
+                                val idMeta = listOfNotNull(
+                                    item.serialNumber.takeIf { it.isNotBlank() }?.let { "S/N: $it" },
+                                    item.sapCode.takeIf { it.isNotBlank() }?.let { "SAP: $it" },
+                                ).joinToString(" • ")
+                                if (idMeta.isNotBlank()) {
+                                    Text(
+                                        text = idMeta,
+                                        fontFamily = MonoFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AppColors.PrimaryLight,
                                     )
                                 }
                             }
@@ -928,14 +1010,19 @@ fun PdfActionsSheet(
                 }
             }
             Spacer(Modifier.height(2.dp))
+            val waSheetInteraction = remember { MutableInteractionSource() }
+            val shareSheetInteraction = remember { MutableInteractionSource() }
+            val openSheetInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = {
                     onDismiss()
                     pdfService.sharePdfToWhatsApp(pdfFile, shareMessage)
                 },
+                interactionSource = waSheetInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
+                    .interactivePress(waSheetInteraction)
                     .testTag("pdf_share_whatsapp_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.WhatsApp),
                 shape = RoundedCornerShape(14.dp),
@@ -949,9 +1036,11 @@ fun PdfActionsSheet(
                     onDismiss()
                     pdfService.shareFileGeneric(pdfFile, "application/pdf", shareMessage, title)
                 },
+                interactionSource = shareSheetInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
+                    .interactivePress(shareSheetInteraction)
                     .testTag("pdf_share_generic_button"),
                 border = BorderStroke(1.dp, AppColors.Primary),
                 shape = RoundedCornerShape(14.dp),
@@ -967,9 +1056,11 @@ fun PdfActionsSheet(
                         onNoViewer()
                     }
                 },
+                interactionSource = openSheetInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
+                    .interactivePress(openSheetInteraction)
                     .testTag("pdf_open_button"),
             ) {
                 Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))

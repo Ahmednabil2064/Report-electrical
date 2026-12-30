@@ -3,13 +3,27 @@ package com.example.report
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,30 +38,42 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -57,13 +83,20 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -75,36 +108,50 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import com.example.report.data.service.MaintenanceAlarmScheduler
 import com.example.report.ui.MainViewModel
+import com.example.report.ui.components.interactivePress
 import com.example.report.ui.screens.AttendanceScreen
 import com.example.report.ui.screens.DailyReportsScreen
 import com.example.report.ui.screens.EmployeeEvaluationScreen
 import com.example.report.ui.screens.EquipmentHistoryScreen
+import com.example.report.ui.screens.InsulationTestScreen
 import com.example.report.ui.screens.LubricationScreen
 import com.example.report.ui.screens.MasterDataScreen
+import com.example.report.ui.screens.ScheduleScreen
+import com.example.report.ui.screens.VibrationScreen
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.DisplayFontFamily
 import com.example.report.ui.theme.MonoFontFamily
 import com.example.report.ui.theme.ReportTheme
 
 private data class NavTab(
+    val index: Int,
     val label: String,
+    val subtitle: String,
     val tag: String,
     val icon: ImageVector,
     val selectedIcon: ImageVector,
 )
 
-private val NAV_TABS = listOf(
-    NavTab("Daily Log", "nav_daily_log", Icons.Outlined.EditNote, Icons.Filled.EditNote),
-    NavTab("Equipment", "nav_equipment", Icons.Outlined.History, Icons.Filled.History),
-    NavTab("Evaluation", "nav_evaluation", Icons.Outlined.Analytics, Icons.Filled.Analytics),
-    NavTab("Attendance", "nav_attendance", Icons.Outlined.EventAvailable, Icons.Filled.EventAvailable),
-    NavTab("Lube", "nav_lubrication", Icons.Outlined.WaterDrop, Icons.Filled.WaterDrop),
-    NavTab("Data", "nav_data", Icons.Outlined.People, Icons.Filled.People),
+private val ALL_TABS = listOf(
+    NavTab(0, "Daily Log", "Reports & PDF", "nav_daily_log", Icons.Outlined.EditNote, Icons.Filled.EditNote),
+    NavTab(1, "Vibration", "ISO 20816-3", "nav_vibration", Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq),
+    NavTab(2, "Insulation", "DAR & Continuity", "nav_insulation", Icons.Outlined.Bolt, Icons.Filled.Bolt),
+    NavTab(3, "Lube", "Batch Dosing", "nav_lubrication", Icons.Outlined.WaterDrop, Icons.Filled.WaterDrop),
+    NavTab(8, "Schedule", "PM • 7:45 AM", "nav_schedule", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
+    NavTab(4, "Equipment", "History & Specs", "nav_equipment", Icons.Outlined.History, Icons.Filled.History),
+    NavTab(5, "Evaluation", "KPI Scores", "nav_evaluation", Icons.Outlined.Analytics, Icons.Filled.Analytics),
+    NavTab(6, "Attendance", "Shifts & Leave", "nav_attendance", Icons.Outlined.EventAvailable, Icons.Filled.EventAvailable),
+    NavTab(7, "Data", "Tags & Backup", "nav_data", Icons.Outlined.People, Icons.Filled.People),
 )
+
+private val PRIMARY_PHONE_TABS = ALL_TABS.take(4)
+private val MORE_PHONE_TABS = ALL_TABS.drop(4)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +159,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        MaintenanceAlarmScheduler.ensureChannel(applicationContext)
         val app = application as ReportApp
         setContent {
             ReportTheme {
@@ -119,11 +167,37 @@ class MainActivity : ComponentActivity() {
                     factory = MainViewModel.factory(app.container.repository, app.container.pdfService),
                 )
                 val state by vm.uiState.collectAsStateWithLifecycle()
+                var showSplashMinTime by remember { mutableStateOf(true) }
 
-                when {
-                    state.initializing -> SplashScreen()
-                    state.initError != null -> ErrorScreen(state.initError!!, onRetry = { vm.initialize() })
-                    else -> HomeShell(vm = vm)
+                LaunchedEffect(Unit) {
+                    delay(1900)
+                    showSplashMinTime = false
+                }
+
+                LaunchedEffect(state.initializing) {
+                    if (!state.initializing && state.initError == null) {
+                        val pending = runCatching {
+                            app.container.repository.getPendingTasksWithReminders()
+                        }.getOrDefault(emptyList())
+                        MaintenanceAlarmScheduler.rescheduleAll(applicationContext, pending)
+                    }
+                }
+
+                val showSplash = state.initializing || (showSplashMinTime && state.initError == null)
+                AnimatedContent(
+                    targetState = when {
+                        showSplash -> 0
+                        state.initError != null -> 1
+                        else -> 2
+                    },
+                    transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(300)) },
+                    label = "root_screen_transition",
+                ) { screen ->
+                    when (screen) {
+                        0 -> SplashScreen()
+                        1 -> ErrorScreen(state.initError.orEmpty(), onRetry = { vm.initialize() })
+                        else -> HomeShell(vm = vm)
+                    }
                 }
             }
         }
@@ -137,6 +211,56 @@ private fun SplashScreen() {
     } else {
         null
     }
+
+    val logoScale = remember { Animatable(0.45f) }
+    val logoAlpha = remember { Animatable(0f) }
+    val textAlpha = remember { Animatable(0f) }
+    val textOffsetY = remember { Animatable(32f) }
+
+    LaunchedEffect(Unit) {
+        logoAlpha.animateTo(1f, animationSpec = tween(380))
+        logoScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow,
+            ),
+        )
+    }
+    LaunchedEffect(Unit) {
+        delay(260)
+        textAlpha.animateTo(1f, animationSpec = tween(520, easing = FastOutSlowInEasing))
+    }
+    LaunchedEffect(Unit) {
+        delay(260)
+        textOffsetY.animateTo(0f, animationSpec = tween(520, easing = FastOutSlowInEasing))
+    }
+
+    val infinite = rememberInfiniteTransition(label = "splash_ambient")
+    val ringRotation by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+        label = "ring_rotation",
+    )
+    val pulseRadius by infinite.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.48f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse_radius",
+    )
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse_alpha",
+    )
 
     Box(
         modifier = Modifier
@@ -156,7 +280,7 @@ private fun SplashScreen() {
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .alpha(0.38f),
+                .alpha(0.32f),
         )
         Box(
             modifier = Modifier
@@ -164,9 +288,9 @@ private fun SplashScreen() {
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            AppColors.PrimaryDeep.copy(alpha = 0.7f),
-                            AppColors.Primary.copy(alpha = 0.45f),
-                            AppColors.PrimaryDeep.copy(alpha = 0.92f),
+                            AppColors.PrimaryDeep.copy(alpha = 0.72f),
+                            AppColors.Primary.copy(alpha = 0.48f),
+                            AppColors.PrimaryDeep.copy(alpha = 0.94f),
                         ),
                     ),
                 ),
@@ -177,67 +301,111 @@ private fun SplashScreen() {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(32.dp),
         ) {
+            // Animated logo stage with expanding pulse ring + rotating precision arcs
             Box(
-                modifier = Modifier
-                    .size(112.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color.White)
-                    .border(2.dp, AppColors.AccentBright.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
-                    .padding(12.dp),
+                modifier = Modifier.size(188.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(R.drawable.report_logo),
-                    contentDescription = "REPORT Logo",
-                    modifier = Modifier.size(86.dp),
-                    contentScale = ContentScale.Fit,
-                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val baseR = size.minDimension * 0.36f
+                    drawCircle(
+                        color = Color(0xFFF59E0B).copy(alpha = pulseAlpha),
+                        radius = baseR * pulseRadius,
+                        style = Stroke(width = 3.dp.toPx()),
+                    )
+                    drawArc(
+                        color = Color(0xFFFBBF24).copy(alpha = 0.72f),
+                        startAngle = ringRotation,
+                        sweepAngle = 70f,
+                        useCenter = false,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = Color(0xFF38BDF8).copy(alpha = 0.55f),
+                        startAngle = ringRotation + 180f,
+                        sweepAngle = 70f,
+                        useCenter = false,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(134.dp)
+                        .graphicsLayer {
+                            scaleX = logoScale.value
+                            scaleY = logoScale.value
+                            alpha = logoAlpha.value
+                        }
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(Color.White)
+                        .border(2.5.dp, AppColors.AccentBright.copy(alpha = 0.85f), RoundedCornerShape(32.dp))
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.report_logo),
+                        contentDescription = "REPORT Electrician Logo",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AppColors.AccentBright.copy(alpha = 0.16f))
-                    .border(1.dp, AppColors.AccentBright.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
+
+            Spacer(Modifier.height(6.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = textAlpha.value
+                    translationY = textOffsetY.value
+                },
             ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(AppColors.AccentBright.copy(alpha = 0.16f))
+                        .border(1.dp, AppColors.AccentBright.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_tagline),
+                        color = AppColors.AccentGold,
+                        fontFamily = MonoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 Text(
-                    text = stringResource(R.string.app_tagline),
-                    color = AppColors.AccentGold,
-                    fontFamily = MonoFontFamily,
-                    fontSize = 10.sp,
+                    text = stringResource(R.string.app_name),
+                    color = Color.White,
+                    fontFamily = DisplayFontFamily,
+                    fontSize = 36.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    textAlign = TextAlign.Center,
+                    letterSpacing = 2.sp,
+                )
+                Text(
+                    text = stringResource(R.string.ncc_subtitle),
+                    color = AppColors.HeaderSub,
+                    fontSize = 13.5.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .width(190.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = AppColors.AccentBright,
+                    trackColor = Color.White.copy(alpha = 0.18f),
+                )
+                Text(
+                    text = "Loading equipment tags & schedules...",
+                    color = AppColors.HeaderSub.copy(alpha = 0.85f),
+                    fontSize = 11.5.sp,
                 )
             }
-            Text(
-                text = stringResource(R.string.app_name),
-                color = Color.White,
-                fontFamily = DisplayFontFamily,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp,
-            )
-            Text(
-                text = stringResource(R.string.ncc_subtitle),
-                color = AppColors.HeaderSub,
-                fontSize = 13.5.sp,
-            )
-            Spacer(Modifier.height(18.dp))
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .width(180.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = AppColors.AccentBright,
-                trackColor = Color.White.copy(alpha = 0.18f),
-            )
-            Text(
-                text = "Preparing equipment tags & staff directory...",
-                color = AppColors.HeaderSub.copy(alpha = 0.85f),
-                fontSize = 11.5.sp,
-            )
         }
 
         Text(
@@ -303,9 +471,15 @@ private fun ErrorScreen(error: String, onRetry: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeShell(vm: MainViewModel) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    var showMoreSheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = state.selectedTab >= 4) {
+        vm.selectTab(0)
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(AppColors.Background)) {
         val useRail = maxWidth >= 840.dp
@@ -334,19 +508,19 @@ private fun HomeShell(vm: MainViewModel) {
                         }
                     },
                 ) {
-                    Spacer(Modifier.height(8.dp))
-                    NAV_TABS.forEachIndexed { idx, tab ->
-                        val selected = state.selectedTab == idx
+                    Spacer(Modifier.height(6.dp))
+                    ALL_TABS.forEach { tab ->
+                        val selected = state.selectedTab == tab.index
                         NavigationRailItem(
                             selected = selected,
-                            onClick = { vm.selectTab(idx) },
+                            onClick = { vm.selectTab(tab.index) },
                             icon = {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.icon,
                                     contentDescription = tab.label,
                                 )
                             },
-                            label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
+                            label = { Text(tab.label, fontSize = 9.5.sp, maxLines = 1) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = AppColors.PrimaryDeep,
                                 selectedTextColor = AppColors.AccentGold,
@@ -365,7 +539,11 @@ private fun HomeShell(vm: MainViewModel) {
                     AnimatedContent(
                         targetState = state.selectedTab,
                         transitionSpec = {
-                            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(160))
+                            val forward = targetState >= initialState
+                            val enterOffset: (Int) -> Int = { if (forward) it / 14 else -it / 14 }
+                            val exitOffset: (Int) -> Int = { if (forward) -it / 14 else it / 14 }
+                            (fadeIn(animationSpec = tween(240)) + slideInHorizontally(tween(240), enterOffset)) togetherWith
+                                (fadeOut(animationSpec = tween(160)) + slideOutHorizontally(tween(160), exitOffset))
                         },
                         label = "tab_content",
                     ) { tab ->
@@ -375,28 +553,49 @@ private fun HomeShell(vm: MainViewModel) {
                                 employees = state.employees,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
+                                refreshToken = state.refreshToken,
                                 onDataChanged = { vm.notifyReportsChanged() },
                             )
-                            1 -> EquipmentHistoryScreen(
+                            1 -> VibrationScreen(
+                                equipmentList = state.equipment,
+                                repository = vm.repository,
+                                pdfService = vm.pdfService,
+                            )
+                            2 -> InsulationTestScreen(
+                                equipmentList = state.equipment,
+                                repository = vm.repository,
+                                pdfService = vm.pdfService,
+                                onEquipmentAdded = { vm.refreshMasterData() },
+                            )
+                            3 -> LubricationScreen(
+                                equipmentList = state.equipment,
+                                repository = vm.repository,
+                                pdfService = vm.pdfService,
+                            )
+                            4 -> EquipmentHistoryScreen(
                                 equipmentList = state.equipment,
                                 refreshToken = state.refreshToken,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
                             )
-                            2 -> EmployeeEvaluationScreen(
+                            5 -> EmployeeEvaluationScreen(
                                 employees = state.employees,
                                 refreshToken = state.refreshToken,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
                             )
-                            3 -> AttendanceScreen(
+                            6 -> AttendanceScreen(
                                 employees = state.employees,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
+                                refreshToken = state.refreshToken,
+                                onAttendanceChanged = { vm.notifyReportsChanged() },
+                                onMasterDataChanged = { vm.refreshMasterData() },
                             )
-                            4 -> LubricationScreen(
+                            8 -> ScheduleScreen(
                                 equipmentList = state.equipment,
                                 repository = vm.repository,
+                                pdfService = vm.pdfService,
                             )
                             else -> MasterDataScreen(
                                 equipmentList = state.equipment,
@@ -434,11 +633,11 @@ private fun HomeShell(vm: MainViewModel) {
                         tonalElevation = 0.dp,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
                     ) {
-                        NAV_TABS.forEachIndexed { idx, tab ->
-                            val selected = state.selectedTab == idx
+                        PRIMARY_PHONE_TABS.forEach { tab ->
+                            val selected = state.selectedTab == tab.index
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = { vm.selectTab(idx) },
+                                onClick = { vm.selectTab(tab.index) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.icon,
@@ -465,8 +664,183 @@ private fun HomeShell(vm: MainViewModel) {
                                 modifier = Modifier.testTag(tab.tag),
                             )
                         }
+                        val moreSelected = state.selectedTab >= 4
+                        val moreLabel = MORE_PHONE_TABS.firstOrNull { it.index == state.selectedTab }?.label ?: "More"
+                        NavigationBarItem(
+                            selected = moreSelected,
+                            onClick = { showMoreSheet = true },
+                            icon = {
+                                Icon(
+                                    imageVector = if (moreSelected) Icons.Filled.GridView else Icons.Outlined.GridView,
+                                    contentDescription = "More modules",
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = moreLabel,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (moreSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AppColors.PrimaryDeep,
+                                selectedTextColor = AppColors.PrimaryDeep,
+                                unselectedIconColor = AppColors.TextMuted,
+                                unselectedTextColor = AppColors.TextMuted,
+                                indicatorColor = AppColors.AccentBright.copy(alpha = 0.24f),
+                            ),
+                            modifier = Modifier.testTag("nav_more"),
+                        )
                     }
                 }
+            }
+        }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = AppColors.Surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "More Modules",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.PrimaryDeep,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val featuredTab = MORE_PHONE_TABS.firstOrNull { it.index == 8 }
+                    if (featuredTab != null) {
+                        val active = state.selectedTab == featuredTab.index
+                        val interaction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = {
+                                showMoreSheet = false
+                                vm.selectTab(featuredTab.index)
+                            },
+                            interactionSource = interaction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .interactivePress(interaction)
+                                .testTag(featuredTab.tag),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (active) AppColors.ErrorBg else AppColors.PrimarySoft,
+                            border = BorderStroke(
+                                if (active) 1.5.dp else 1.dp,
+                                if (active) AppColors.ErrorText else AppColors.Primary.copy(alpha = 0.25f),
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (active) AppColors.ErrorText else AppColors.Primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (active) featuredTab.selectedIcon else featuredTab.icon,
+                                        contentDescription = featuredTab.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(23.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "PM Schedule & Pending Works",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.TextDark,
+                                    )
+                                    Text(
+                                        text = "Weekly repeat & 7:45 AM alerts",
+                                        fontSize = 11.sp,
+                                        color = AppColors.TextMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    MORE_PHONE_TABS.filter { it.index != 8 }.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            pair.forEach { tab ->
+                                val active = state.selectedTab == tab.index
+                                val interaction = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = {
+                                        showMoreSheet = false
+                                        vm.selectTab(tab.index)
+                                    },
+                                    interactionSource = interaction,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .interactivePress(interaction)
+                                        .testTag(tab.tag),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (active) AppColors.PrimarySoft else AppColors.SurfaceMuted,
+                                    border = BorderStroke(
+                                        if (active) 1.5.dp else 1.dp,
+                                        if (active) AppColors.Primary else AppColors.Border,
+                                    ),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (active) AppColors.Primary else Color.White)
+                                                .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(12.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = if (active) tab.selectedIcon else tab.icon,
+                                                contentDescription = tab.label,
+                                                tint = if (active) AppColors.AccentGold else AppColors.Primary,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                        Column {
+                                            Text(
+                                                text = tab.label,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AppColors.TextDark,
+                                            )
+                                            Text(
+                                                text = tab.subtitle,
+                                                fontSize = 11.sp,
+                                                color = AppColors.TextMuted,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
     }

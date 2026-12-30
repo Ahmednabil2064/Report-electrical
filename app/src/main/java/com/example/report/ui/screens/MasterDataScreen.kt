@@ -77,7 +77,11 @@ import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.ExcelImportService
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
+import com.example.report.ui.components.FeedbackHelper
+import com.example.report.ui.components.PdfActionsSheet
 import com.example.report.ui.components.TagChip
+import com.example.report.ui.components.TopBarExportActions
+import com.example.report.ui.components.errorShake
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.MonoFontFamily
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +114,7 @@ fun MasterDataScreen(
     var empDialogState by remember { mutableStateOf<Pair<Boolean, Employee?>>(false to null) }
     var eqDialogState by remember { mutableStateOf<Pair<Boolean, EquipmentItem?>>(false to null) }
     var catDialogState by remember { mutableStateOf<Pair<Boolean, WorkCategory?>>(false to null) }
+    var pdfSheetFile by remember { mutableStateOf<Pair<File, String>?>(null) }
 
     suspend fun loadMeta() {
         totalReports = repository.getTotalReportsCount()
@@ -136,6 +141,7 @@ fun MasterDataScreen(
                 }
                 val parsed = ExcelImportService.extractEmployees(ExcelImportService.parseTableBytes(bytes, name))
                 if (parsed.isEmpty()) {
+                    FeedbackHelper.playErrorSoundAndHaptic(context)
                     snackbarHostState.showSnackbar("Could not find employees. Expected columns: Code No, Name, Job Title, SAP No, Area.")
                 } else {
                     val added = repository.upsertEmployeeBatch(parsed)
@@ -143,6 +149,7 @@ fun MasterDataScreen(
                     snackbarHostState.showSnackbar("Imported $added employees from $name.")
                 }
             } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
                 snackbarHostState.showSnackbar("Import failed: ${e.message}")
             }
         }
@@ -158,6 +165,7 @@ fun MasterDataScreen(
                 }
                 val parsed = ExcelImportService.extractEquipment(ExcelImportService.parseTableBytes(bytes, name))
                 if (parsed.isEmpty()) {
+                    FeedbackHelper.playErrorSoundAndHaptic(context)
                     snackbarHostState.showSnackbar("Could not find equipment tags. Expected columns: Motor Tag, Description, KW, V, RPM.")
                 } else {
                     val added = repository.upsertEquipmentBatch(parsed)
@@ -165,6 +173,7 @@ fun MasterDataScreen(
                     snackbarHostState.showSnackbar("Imported $added equipment tags from $name.")
                 }
             } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
                 snackbarHostState.showSnackbar("Import failed: ${e.message}")
             }
         }
@@ -182,6 +191,7 @@ fun MasterDataScreen(
                 loadMeta()
                 snackbarHostState.showSnackbar("Restored ${res.reports} reports, ${res.employees} staff, ${res.equipment} tags.")
             } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
                 snackbarHostState.showSnackbar("Invalid backup file: ${e.message}")
             }
         }
@@ -197,6 +207,7 @@ fun MasterDataScreen(
                 }
                 pdfService.shareFileGeneric(outFile, "application/json", "Cement Maint Log Backup ($stamp)", "Cement Maint Log Backup ($stamp)")
             } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
                 snackbarHostState.showSnackbar("Backup failed: ${e.message}")
             }
         }
@@ -217,6 +228,27 @@ fun MasterDataScreen(
                 subtitle = "${employees.size} Staff • ${equipmentList.size} Tags • $totalReports Reports",
                 showLogo = false,
                 actions = {
+                    val tabName = when (selectedSubTab) {
+                        0 -> "Staff Directory (${employees.size})"
+                        1 -> "Equipment Tags (${equipmentList.size})"
+                        else -> "Work Categories (${categories.size})"
+                    }
+                    TopBarExportActions(
+                        pdfTestTag = "master_data_export_pdf_button",
+                        whatsappTestTag = "master_data_share_whatsapp_button",
+                        onExportPdf = {
+                            scope.launch {
+                                val file = pdfService.generateMasterDataPdf(selectedSubTab, employees, equipmentList, categories)
+                                pdfSheetFile = file to tabName
+                            }
+                        },
+                        onShareWhatsApp = {
+                            scope.launch {
+                                val file = pdfService.generateMasterDataPdf(selectedSubTab, employees, equipmentList, categories)
+                                pdfService.sharePdfToWhatsApp(file, "Master Data — $tabName")
+                            }
+                        },
+                    )
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
@@ -224,7 +256,7 @@ fun MasterDataScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color.White.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
@@ -417,7 +449,10 @@ fun MasterDataScreen(
                                 q.isEmpty() ||
                                     it.tag.lowercase(Locale.ROOT).contains(q) ||
                                     it.description.lowercase(Locale.ROOT).contains(q) ||
-                                    it.make.lowercase(Locale.ROOT).contains(q)
+                                    it.make.lowercase(Locale.ROOT).contains(q) ||
+                                    it.serialNumber.lowercase(Locale.ROOT).contains(q) ||
+                                    it.sapCode.lowercase(Locale.ROOT).contains(q) ||
+                                    it.frame.lowercase(Locale.ROOT).contains(q)
                             }
                         }
                         Column(modifier = Modifier.padding(14.dp, 12.dp, 14.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -445,7 +480,7 @@ fun MasterDataScreen(
                             OutlinedTextField(
                                 value = eqQuery,
                                 onValueChange = { eqQuery = it },
-                                placeholder = { Text("Search equipment tag, description, make...") },
+                                placeholder = { Text("Search tag, name, serial no, SAP code...") },
                                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = AppColors.Primary) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -479,6 +514,20 @@ fun MasterDataScreen(
                                             Text(eq.description, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextDark)
                                             if (eq.quickSpecSummary.isNotBlank()) {
                                                 Text(eq.quickSpecSummary, fontFamily = MonoFontFamily, fontSize = 10.sp, color = AppColors.TextMuted)
+                                            }
+                                            val idLine = listOfNotNull(
+                                                eq.serialNumber.takeIf { it.isNotBlank() }?.let { "S/N: $it" },
+                                                eq.sapCode.takeIf { it.isNotBlank() }?.let { "SAP: $it" },
+                                                eq.frame.takeIf { it.isNotBlank() }?.let { "Frame: $it" },
+                                            ).joinToString("  •  ")
+                                            if (idLine.isNotBlank()) {
+                                                Text(
+                                                    text = idLine,
+                                                    fontFamily = MonoFontFamily,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AppColors.PrimaryLight,
+                                                )
                                             }
                                         }
                                         Box {
@@ -621,14 +670,41 @@ fun MasterDataScreen(
         var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
         var title by remember(existing) { mutableStateOf(existing?.jobTitle.orEmpty()) }
         var area by remember(existing) { mutableStateOf(existing?.area.orEmpty()) }
+        var codeError by remember(existing) { mutableStateOf(false) }
+        var nameError by remember(existing) { mutableStateOf(false) }
+        var shakeKey by remember(existing) { mutableIntStateOf(0) }
         AlertDialog(
             onDismissRequest = { empDialogState = false to null },
+            modifier = Modifier.errorShake(shakeKey),
             title = { Text(if (existing == null) "Add Employee" else "Edit Employee", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(code, { code = it }, label = { Text("Code No. *") }, enabled = existing == null, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = {
+                            code = it
+                            if (codeError && it.isNotBlank()) codeError = false
+                        },
+                        label = { Text("Code No. *") },
+                        enabled = existing == null,
+                        isError = codeError,
+                        supportingText = if (codeError) {{ Text("Required", color = AppColors.ErrorText) }} else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     OutlinedTextField(sap, { sap = it }, label = { Text("SAP No.") }, singleLine = true, shape = RoundedCornerShape(10.dp))
-                    OutlinedTextField(name, { name = it }, label = { Text("Full Name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            if (nameError && it.isNotBlank()) nameError = false
+                        },
+                        label = { Text("Full Name *") },
+                        isError = nameError,
+                        supportingText = if (nameError) {{ Text("Required", color = AppColors.ErrorText) }} else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     OutlinedTextField(title, { title = it }, label = { Text("Job Title") }, singleLine = true, shape = RoundedCornerShape(10.dp))
                     OutlinedTextField(area, { area = it }, label = { Text("Area / Shift") }, singleLine = true, shape = RoundedCornerShape(10.dp))
                 }
@@ -636,11 +712,18 @@ fun MasterDataScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (code.isNotBlank() && name.isNotBlank()) {
-                            scope.launch {
-                                repository.upsertEmployee(Employee(code.trim(), sap.trim(), name.trim(), title.trim(), area.trim()))
-                                onMasterDataUpdated()
-                            }
+                        val cErr = code.isBlank()
+                        val nErr = name.isBlank()
+                        if (cErr || nErr) {
+                            codeError = cErr
+                            nameError = nErr
+                            shakeKey++
+                            FeedbackHelper.playErrorSoundAndHaptic(context)
+                            return@Button
+                        }
+                        scope.launch {
+                            repository.upsertEmployee(Employee(code.trim(), sap.trim(), name.trim(), title.trim(), area.trim()))
+                            onMasterDataUpdated()
                         }
                         empDialogState = false to null
                     },
@@ -661,13 +744,49 @@ fun MasterDataScreen(
         var make by remember(existing) { mutableStateOf(existing?.make.orEmpty()) }
         var de by remember(existing) { mutableStateOf(existing?.bearingDe.orEmpty()) }
         var nde by remember(existing) { mutableStateOf(existing?.bearingNde.orEmpty()) }
+        var frame by remember(existing) { mutableStateOf(existing?.frame.orEmpty()) }
+        var serialNumber by remember(existing) { mutableStateOf(existing?.serialNumber.orEmpty()) }
+        var sapCode by remember(existing) { mutableStateOf(existing?.sapCode.orEmpty()) }
+        var tagError by remember(existing) { mutableStateOf(false) }
+        var shakeKey by remember(existing) { mutableIntStateOf(0) }
         AlertDialog(
             onDismissRequest = { eqDialogState = false to null },
+            modifier = Modifier.errorShake(shakeKey),
             title = { Text(if (existing == null) "Add Equipment Tag" else "Edit Equipment", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(tag, { tag = it }, label = { Text("Tag No. *") }, enabled = existing == null, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(
+                        value = tag,
+                        onValueChange = {
+                            tag = it
+                            if (tagError && it.isNotBlank()) tagError = false
+                        },
+                        label = { Text("Tag No. *") },
+                        enabled = existing == null,
+                        isError = tagError,
+                        supportingText = if (tagError) {{ Text("Tag No. is required", color = AppColors.ErrorText) }} else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     OutlinedTextField(desc, { desc = it }, label = { Text("Equipment Name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = serialNumber,
+                            onValueChange = { serialNumber = it },
+                            label = { Text("Serial No.") },
+                            modifier = Modifier.weight(1f).testTag("eq_serial_number_input"),
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        OutlinedTextField(
+                            value = sapCode,
+                            onValueChange = { sapCode = it },
+                            label = { Text("SAP Code") },
+                            modifier = Modifier.weight(1f).testTag("eq_sap_code_input"),
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(kw, { kw = it }, label = { Text("Power kW") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                         OutlinedTextField(volt, { volt = it }, label = { Text("Voltage V") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
@@ -676,6 +795,14 @@ fun MasterDataScreen(
                         OutlinedTextField(rpm, { rpm = it }, label = { Text("RPM") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                         OutlinedTextField(make, { make = it }, label = { Text("Make") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
+                    OutlinedTextField(
+                        value = frame,
+                        onValueChange = { frame = it },
+                        label = { Text("Frame (e.g. 225M / 315S)") },
+                        modifier = Modifier.fillMaxWidth().testTag("eq_frame_input"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(de, { de = it }, label = { Text("DE Bearing") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                         OutlinedTextField(nde, { nde = it }, label = { Text("NDE Bearing") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
@@ -685,22 +812,29 @@ fun MasterDataScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (tag.isNotBlank()) {
-                            scope.launch {
-                                repository.upsertEquipment(
-                                    EquipmentItem(
-                                        tag = tag.trim(),
-                                        description = desc.trim(),
-                                        kw = kw.trim(),
-                                        voltage = volt.trim(),
-                                        rpm = rpm.trim(),
-                                        make = make.trim(),
-                                        bearingDe = de.trim(),
-                                        bearingNde = nde.trim(),
-                                    ),
-                                )
-                                onMasterDataUpdated()
-                            }
+                        if (tag.isBlank()) {
+                            tagError = true
+                            shakeKey++
+                            FeedbackHelper.playErrorSoundAndHaptic(context)
+                            return@Button
+                        }
+                        scope.launch {
+                            repository.upsertEquipment(
+                                (existing ?: EquipmentItem(tag = tag.trim())).copy(
+                                    tag = tag.trim(),
+                                    description = desc.trim(),
+                                    kw = kw.trim(),
+                                    voltage = volt.trim(),
+                                    rpm = rpm.trim(),
+                                    make = make.trim(),
+                                    frame = frame.trim(),
+                                    bearingDe = de.trim(),
+                                    bearingNde = nde.trim(),
+                                    serialNumber = serialNumber.trim(),
+                                    sapCode = sapCode.trim(),
+                                ),
+                            )
+                            onMasterDataUpdated()
                         }
                         eqDialogState = false to null
                     },
@@ -716,12 +850,26 @@ fun MasterDataScreen(
         var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
         var desc by remember(existing) { mutableStateOf(existing?.description.orEmpty()) }
         var active by remember(existing) { mutableStateOf(existing?.isActive ?: true) }
+        var nameError by remember(existing) { mutableStateOf(false) }
+        var shakeKey by remember(existing) { mutableIntStateOf(0) }
         AlertDialog(
             onDismissRequest = { catDialogState = false to null },
+            modifier = Modifier.errorShake(shakeKey),
             title = { Text(if (existing == null) "Add Work Category" else "Edit Work Category", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Category name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            if (nameError && it.isNotBlank()) nameError = false
+                        },
+                        label = { Text("Category name *") },
+                        isError = nameError,
+                        supportingText = if (nameError) {{ Text("Category name is required", color = AppColors.ErrorText) }} else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     OutlinedTextField(desc, { desc = it }, label = { Text("Description / Arabic name") }, singleLine = true, shape = RoundedCornerShape(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Active", modifier = Modifier.weight(1f))
@@ -732,14 +880,19 @@ fun MasterDataScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (name.isNotBlank()) {
-                            scope.launch {
-                                try {
-                                    repository.saveWorkCategory(existing?.id, name, desc, active)
-                                    loadMeta()
-                                } catch (e: Exception) {
-                                    snackbarHostState.showSnackbar("Could not save category: ${e.message}")
-                                }
+                        if (name.isBlank()) {
+                            nameError = true
+                            shakeKey++
+                            FeedbackHelper.playErrorSoundAndHaptic(context)
+                            return@Button
+                        }
+                        scope.launch {
+                            try {
+                                repository.saveWorkCategory(existing?.id, name, desc, active)
+                                loadMeta()
+                            } catch (e: Exception) {
+                                FeedbackHelper.playErrorSoundAndHaptic(context)
+                                snackbarHostState.showSnackbar("Could not save category: ${e.message}")
                             }
                         }
                         catDialogState = false to null
@@ -749,6 +902,19 @@ fun MasterDataScreen(
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { catDialogState = false to null }) { Text("Cancel") } },
+        )
+    }
+
+    pdfSheetFile?.let { (file, msg) ->
+        PdfActionsSheet(
+            pdfFile = file,
+            title = "Master Data PDF — $msg",
+            shareMessage = "Master Data — $msg",
+            pdfService = pdfService,
+            onDismiss = { pdfSheetFile = null },
+            onNoViewer = {
+                scope.launch { snackbarHostState.showSnackbar("No PDF viewer app found.") }
+            },
         )
     }
 }

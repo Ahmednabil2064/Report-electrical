@@ -91,6 +91,7 @@ import com.example.report.ui.components.PdfActionsSheet
 import com.example.report.ui.components.SectionCard
 import com.example.report.ui.components.StatTile
 import com.example.report.ui.components.TagChip
+import com.example.report.ui.components.TopBarExportActions
 import com.example.report.ui.components.WorkTypeBadge
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.MonoFontFamily
@@ -163,26 +164,13 @@ fun EquipmentHistoryScreen(
                 title = "Equipment History",
                 subtitle = "${equipmentList.size} plant tags • ${reportedTags.size} with logs",
                 actions = {
-                    IconButton(
-                        onClick = { exportPdf(false) },
+                    TopBarExportActions(
                         enabled = selectedEquipment != null,
-                        modifier = Modifier.testTag("equipment_export_pdf_button"),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = if (selectedEquipment != null) 0.14f else 0.06f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Outlined.PictureAsPdf,
-                                contentDescription = "Export PDF / Share",
-                                tint = if (selectedEquipment != null) Color.White else Color.White.copy(alpha = 0.4f),
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
+                        pdfTestTag = "equipment_export_pdf_button",
+                        whatsappTestTag = "equipment_share_whatsapp_button",
+                        onExportPdf = { exportPdf(false) },
+                        onShareWhatsApp = { exportPdf(true) },
+                    )
                 },
             )
         },
@@ -375,6 +363,8 @@ fun EquipmentHistoryScreen(
 
                                 AnimatedVisibility(visible = showSpecs) {
                                     val specs = listOf(
+                                        "SERIAL NO." to eq.serialNumber,
+                                        "SAP CODE" to eq.sapCode,
                                         "TYPE" to eq.type,
                                         "POWER" to eq.kw.takeIf { it.isNotBlank() }?.let { "$it kW" }.orEmpty(),
                                         "VOLTAGE" to eq.voltage.takeIf { it.isNotBlank() }?.let { "${it}V" }.orEmpty(),

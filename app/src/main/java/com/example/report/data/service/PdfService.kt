@@ -21,12 +21,24 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.report.R
 import com.example.report.data.model.AttendanceRecord
+import com.example.report.data.model.AttendanceStatus
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EmployeeEvaluation
 import com.example.report.data.model.EquipmentItem
+import com.example.report.data.model.InsulationReading
+import com.example.report.data.model.InsulationTestRecord
+import com.example.report.data.model.LubricationRecord
 import com.example.report.data.model.MaintenanceReport
+import com.example.report.data.model.ScheduledTask
+import com.example.report.data.model.ShiftCycle
+import com.example.report.data.model.VibrationRecord
+import com.example.report.data.model.VibrationThresholds
+import com.example.report.data.model.VibrationZone
+import com.example.report.data.model.WorkCategory
 import com.example.report.data.model.WorkType
 import com.example.report.data.repository.MaintenanceRepository
+import java.text.SimpleDateFormat
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -378,21 +390,118 @@ class PdfService(private val context: Context) {
         return outFile
     }
 
-    suspend fun generateDailyReportPdf(date: String, reports: List<MaintenanceReport>): File =
-        withContext(Dispatchers.IO) {
-            val doc = PdfDocument()
-            val pb = PageBuilder(doc)
-            drawHeader(pb, "Daily Maintenance Report", "Date: $date   •   Archived Entries: ${reports.size}", date)
-            if (reports.isEmpty()) {
-                pb.canvas.drawText("No maintenance reports recorded on $date.", margin + 12f, pb.y + 24f, textPaint(10f, colorMuted))
-                pb.y += 40f
-            } else {
-                reports.forEach { drawReportCard(pb, it) }
-            }
-            drawSignatures(pb, "Prepared By (Shift In-charge)", "Section Head (Electrical)")
-            pb.finish()
-            writeDoc(doc, "Daily_Maintenance_$date.pdf")
+    suspend fun generateDailyReportPdf(
+        date: String,
+        reports: List<MaintenanceReport>,
+        areaA1TeamStatus: List<Pair<Employee, AttendanceRecord?>> = emptyList(),
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        drawHeader(
+            pb,
+            "Daily Maintenance Report",
+            "Date: $date   •   Archived Entries: ${reports.size}   •   Area A1 Team: ${areaA1TeamStatus.size}",
+            date,
+        )
+
+        // Area - A1 (Crushers & Kiln) color-coded team attendance section
+        if (areaA1TeamStatus.isNotEmpty()) {
+            drawAreaA1StatusTable(pb, date, areaA1TeamStatus)
         }
+
+        if (reports.isEmpty()) {
+            pb.canvas.drawText("No maintenance reports recorded on $date.", margin + 12f, pb.y + 24f, textPaint(10f, colorMuted))
+            pb.y += 40f
+        } else {
+            reports.forEach { drawReportCard(pb, it) }
+        }
+        drawSignatures(pb, "Prepared By (Shift In-charge)", "Section Head (Electrical)")
+        pb.finish()
+        writeDoc(doc, "Daily_Maintenance_$date.pdf")
+    }
+
+    private fun drawAreaA1StatusTable(
+        pb: PageBuilder,
+        date: String,
+        team: List<Pair<Employee, AttendanceRecord?>>,
+    ) {
+        val rowH = 16.5f
+        val rowsCount = ((team.size + 1) / 2)
+        val estH = 26f + 16f + rowsCount * (rowH + 3f) + 12f
+        pb.ensureSpace(estH)
+
+        // Section Header bar
+        val hdrRect = RectF(margin, pb.y, pageW - margin, pb.y + 22f)
+        pb.canvas.drawRoundRect(hdrRect, 5f, 5f, fillPaint(Color.parseColor("#0F2942")))
+        pb.canvas.drawText(
+            "AREA - A1 TEAM STATUS  •  CRUSHERS & KILN  ($date)",
+            margin + 8f,
+            pb.y + 14f,
+            textPaint(8f, colorGold, bold = true),
+        )
+        pb.y += 26f
+
+        // Quick status summary pills
+        val statusCounts = AttendanceStatus.entries.associateWith { st ->
+            team.count { AttendanceStatus.fromStored(it.second?.status) == st }
+        }.filter { it.value > 0 }
+        if (statusCounts.isNotEmpty()) {
+            var sx = margin
+            statusCounts.forEach { (st, cnt) ->
+                val lbl = "${st.shortCode} ${st.labelEn}: $cnt"
+                val p = textPaint(6.8f, st.colorHex.toInt(), bold = true)
+                val pw = p.measureText(lbl) + 12f
+                if (sx + pw > pageW - margin) {
+                    sx = margin
+                    pb.y += 16f
+                }
+                pb.canvas.drawRoundRect(RectF(sx, pb.y, sx + pw, pb.y + 13f), 4f, 4f, fillPaint(st.bgColorHex.toInt()))
+                pb.canvas.drawRoundRect(RectF(sx, pb.y, sx + pw, pb.y + 13f), 4f, 4f, strokePaint(st.colorHex.toInt(), 0.6f))
+                pb.canvas.drawText(lbl, sx + 6f, pb.y + 9.2f, p)
+                sx += pw + 5f
+            }
+            pb.y += 18f
+        }
+
+        // Two-column employee cards with color-coded status badges
+        val colGap = 6f
+        val colW = (contentW - colGap) / 2f
+        team.forEachIndexed { idx, (emp, rec) ->
+            val col = idx % 2
+            if (col == 0) pb.ensureSpace(rowH + 6f)
+            val x = margin + col * (colW + colGap)
+            val y = pb.y
+            val st = AttendanceStatus.fromStored(rec?.status)
+            val fg = st?.colorHex?.toInt() ?: colorMuted
+            val bg = st?.bgColorHex?.toInt() ?: Color.parseColor("#F8FAFC")
+            val badgeText = st?.labelEn ?: "Unmarked"
+
+            pb.canvas.drawRoundRect(RectF(x, y, x + colW, y + rowH), 4f, 4f, fillPaint(Color.WHITE))
+            pb.canvas.drawRoundRect(RectF(x, y, x + 3.5f, y + rowH), 2f, 2f, fillPaint(fg))
+            pb.canvas.drawRoundRect(RectF(x, y, x + colW, y + rowH), 4f, 4f, strokePaint(colorBorder, 0.5f))
+
+            val bp = textPaint(6.4f, fg, bold = true)
+            val bw = (bp.measureText(badgeText) + 10f).coerceAtLeast(42f)
+            val badgeRect = RectF(x + colW - bw - 4f, y + 2.5f, x + colW - 4f, y + rowH - 2.5f)
+            pb.canvas.drawRoundRect(badgeRect, 3f, 3f, fillPaint(bg))
+            pb.canvas.drawRoundRect(badgeRect, 3f, 3f, strokePaint(fg, 0.5f))
+            val tw = bp.measureText(badgeText)
+            pb.canvas.drawText(badgeText, badgeRect.left + (bw - tw) / 2f, y + 10.6f, bp)
+
+            val labelMaxW = colW - bw - 16f
+            val empStr = "[${emp.codeNo}] ${emp.name}"
+            pb.canvas.drawText(
+                ellipsize(empStr, textPaint(7.2f, colorText, bold = true), labelMaxW),
+                x + 8f,
+                y + 10.8f,
+                textPaint(7.2f, colorText, bold = true),
+            )
+            if (col == 1 || idx == team.lastIndex) {
+                pb.y += rowH + 3f
+            }
+        }
+        pb.y += 10f
+    }
 
     suspend fun generateEquipmentHistoryPdf(
         equipment: EquipmentItem,
@@ -523,12 +632,12 @@ class PdfService(private val context: Context) {
             "${employee.name} • Code ${employee.codeNo} • $fromDate to $toDate",
             "${rows.size} records",
         )
-        val counts = rows.groupingBy { it.status }.eachCount()
+        val counts = rows.groupingBy { AttendanceStatus.fromStored(it.status)?.labelEn ?: it.status }.eachCount()
         if (counts.isNotEmpty()) {
             drawSpecWrap(pb, counts.entries.map { it.key to "${it.value}" })
         }
         val rowH = 18f
-        val c1 = contentW * 0.25f; val c2 = contentW * 0.30f
+        val c1 = contentW * 0.24f; val c2 = contentW * 0.28f
         pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
         pb.canvas.drawText("Date", margin + 6f, pb.y + 12f, textPaint(8f, Color.WHITE, bold = true))
         pb.canvas.drawText("Attendance Status", margin + c1 + 6f, pb.y + 12f, textPaint(8f, Color.WHITE, bold = true))
@@ -541,20 +650,668 @@ class PdfService(private val context: Context) {
         } else {
             rows.forEach { r ->
                 pb.ensureSpace(rowH + 4f)
+                val st = AttendanceStatus.fromStored(r.status)
+                val fg = st?.colorHex?.toInt() ?: colorText
+                val bg = st?.bgColorHex?.toInt() ?: Color.WHITE
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(bg))
                 pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.5f))
-                pb.canvas.drawText(r.attendanceDate, margin + 6f, pb.y + 12f, textPaint(7.8f, colorText))
-                pb.canvas.drawText(r.status, margin + c1 + 6f, pb.y + 12f, textPaint(7.8f, colorText, bold = true))
+                pb.canvas.drawText(r.attendanceDate, margin + 6f, pb.y + 12f, textPaint(7.8f, colorText, bold = true))
+                val label = st?.let { "${it.shortCode} • ${it.labelEn}" } ?: r.status
+                pb.canvas.drawText(label, margin + c1 + 6f, pb.y + 12f, textPaint(7.8f, fg, bold = true))
                 val extra = listOf(
                     if (r.shiftFrom.isNotBlank() || r.shiftTo.isNotBlank()) "${r.shiftFrom} → ${r.shiftTo}" else "",
                     r.notes,
                 ).filter { it.isNotBlank() }.joinToString(" • ")
-                pb.canvas.drawText(ellipsize(extra, textPaint(7.6f, colorText), contentW - c1 - c2 - 12f), margin + c1 + c2 + 6f, pb.y + 12f, textPaint(7.6f, colorText))
+                pb.canvas.drawText(ellipsize(extra, textPaint(7.4f, colorText), contentW - c1 - c2 - 12f), margin + c1 + c2 + 6f, pb.y + 12f, textPaint(7.4f, colorText))
                 pb.y += rowH
             }
         }
         drawSignatures(pb, "Employee Signature", "Supervisor Signature")
         pb.finish()
         writeDoc(doc, "Attendance_${employee.codeNo}_${fromDate}_$toDate.pdf")
+    }
+
+    suspend fun generateMonthlyShiftMatrixPdf(
+        cycle: ShiftCycle,
+        employees: List<Employee>,
+        recordsByKey: Map<Pair<String, String>, AttendanceRecord>,
+    ): File = withContext(Dispatchers.IO) {
+        val landW = 842
+        val landH = 595
+        val m = 20f
+        val cw = landW - m * 2f
+        val doc = PdfDocument()
+        var pageNum = 0
+        lateinit var page: PdfDocument.Page
+        lateinit var canvas: Canvas
+        var y = m
+
+        val noW = 20f
+        val codeW = 34f
+        val nameW = 128f
+        val gridLeft = m + noW + codeW + nameW
+        val dayW = (cw - (noW + codeW + nameW)) / cycle.days.size.coerceAtLeast(1)
+
+        fun drawFooter() {
+            val fy = landH - m - 10f
+            canvas.drawLine(m, fy, landW - m, fy, strokePaint(colorBorder, 0.6f))
+            canvas.drawText(
+                "NCC Electrical Maintenance • ${cycle.label} (${cycle.rangeLabel}) • Generated ${MaintenanceRepository.nowShort()}",
+                m,
+                fy + 9f,
+                textPaint(6.8f, colorMuted),
+            )
+            val pt = "Page $pageNum"
+            val p = textPaint(6.8f, colorMuted, bold = true)
+            canvas.drawText(pt, landW - m - p.measureText(pt), fy + 9f, p)
+        }
+
+        fun drawMatrixHeader() {
+            val hdrH = 26f
+            canvas.drawRect(m, y, landW - m, y + hdrH, fillPaint(colorPrimary))
+            val wp = textPaint(6.5f, Color.WHITE, bold = true)
+            canvas.drawText("No", m + 4f, y + 16f, wp)
+            canvas.drawText("Code", m + noW + 4f, y + 16f, wp)
+            canvas.drawText("Employee Name", m + noW + codeW + 4f, y + 16f, wp)
+            cycle.days.forEachIndexed { i, day ->
+                val x = gridLeft + i * dayW
+                if (day.isFriday) {
+                    canvas.drawRect(x, y, x + dayW, y + hdrH, fillPaint(Color.parseColor("#334155")))
+                }
+                val dn = day.dayOfMonth.toString()
+                val dp = textPaint(6.2f, if (day.isFriday) colorGold else Color.WHITE, bold = true)
+                canvas.drawText(dn, x + (dayW - dp.measureText(dn)) / 2f, y + 10.5f, dp)
+                val wd = day.weekdayShort.take(2)
+                val wdp = textPaint(5.2f, colorSubLight)
+                canvas.drawText(wd, x + (dayW - wdp.measureText(wd)) / 2f, y + 20f, wdp)
+                canvas.drawLine(x, y, x, y + hdrH, strokePaint(Color.WHITE, 0.35f))
+            }
+            y += hdrH
+        }
+
+        fun startPage(first: Boolean) {
+            if (pageNum > 0) {
+                drawFooter()
+                doc.finishPage(page)
+            }
+            pageNum++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(landW, landH, pageNum).create())
+            canvas = page.canvas
+            y = m
+            if (first) {
+                // Landscape hero bar
+                canvas.drawRoundRect(RectF(m, y, landW - m, y + 40f), 6f, 6f, fillPaint(colorPrimary))
+                canvas.drawText(
+                    "SHIFT SCHEDULE MATRIX  •  ${cycle.label.uppercase(Locale.ROOT)}",
+                    m + 12f,
+                    y + 17f,
+                    textPaint(12f, Color.WHITE, bold = true),
+                )
+                canvas.drawText(
+                    "Cycle: ${cycle.startDateKey} → ${cycle.endDateKey}  (${cycle.daysCountBadge})   •   Staff: ${employees.size}",
+                    m + 12f,
+                    y + 31f,
+                    textPaint(7.6f, colorGold, bold = true),
+                )
+                y += 46f
+
+                // Color Legend strip
+                var lx = m
+                AttendanceStatus.entries.forEach { st ->
+                    val lbl = "${st.shortCode}=${st.labelEn}"
+                    val lp = textPaint(6.2f, st.colorHex.toInt(), bold = true)
+                    val lw = lp.measureText(lbl) + 10f
+                    canvas.drawRoundRect(RectF(lx, y, lx + lw, y + 12f), 3f, 3f, fillPaint(st.bgColorHex.toInt()))
+                    canvas.drawRoundRect(RectF(lx, y, lx + lw, y + 12f), 3f, 3f, strokePaint(st.colorHex.toInt(), 0.5f))
+                    canvas.drawText(lbl, lx + 5f, y + 8.5f, lp)
+                    lx += lw + 5f
+                }
+                y += 17f
+            }
+            drawMatrixHeader()
+        }
+
+        startPage(first = true)
+        val grouped = employees.groupBy { ShiftCycle.areaGroupOrder(it.area) }.toSortedMap()
+        var seq = 1
+        val rowH = 13.5f
+
+        grouped.forEach { (_, list) ->
+            if (y + 30f > landH - m - 18f) startPage(first = false)
+            val secTitle = ShiftCycle.areaDisplayTitle(list.firstOrNull()?.area.orEmpty())
+            canvas.drawRect(m, y, landW - m, y + 14f, fillPaint(Color.parseColor("#E2E8F0")))
+            canvas.drawRect(m, y, landW - m, y + 14f, strokePaint(colorBorder, 0.4f))
+            canvas.drawText(secTitle, m + 6f, y + 10f, textPaint(7f, colorPrimary, bold = true))
+            y += 14f
+
+            list.forEach { emp ->
+                if (y + rowH > landH - m - 18f) startPage(first = false)
+                canvas.drawRect(m, y, landW - m, y + rowH, fillPaint(Color.WHITE))
+                canvas.drawRect(m, y, landW - m, y + rowH, strokePaint(colorBorder, 0.35f))
+                canvas.drawText("$seq", m + 4f, y + 9.5f, textPaint(6f, colorMuted))
+                canvas.drawText(emp.codeNo, m + noW + 3f, y + 9.5f, textPaint(6.2f, colorPrimary, bold = true))
+                canvas.drawText(
+                    ellipsize(emp.name, textPaint(6.3f, colorText, bold = true), nameW - 6f),
+                    m + noW + codeW + 3f,
+                    y + 9.5f,
+                    textPaint(6.3f, colorText, bold = true),
+                )
+
+                cycle.days.forEachIndexed { i, day ->
+                    val x = gridLeft + i * dayW
+                    val rec = recordsByKey[emp.codeNo to day.dateKey]
+                    val st = AttendanceStatus.fromStored(rec?.status)
+                    val cellBg = st?.bgColorHex?.toInt() ?: if (day.isFriday) Color.parseColor("#F1F5F9") else Color.WHITE
+                    canvas.drawRect(x, y, x + dayW, y + rowH, fillPaint(cellBg))
+                    canvas.drawRect(x, y, x + dayW, y + rowH, strokePaint(colorBorder, 0.25f))
+                    if (st != null) {
+                        val cp = textPaint(5.9f, st.colorHex.toInt(), bold = true)
+                        val tw = cp.measureText(st.shortCode)
+                        canvas.drawText(st.shortCode, x + (dayW - tw) / 2f, y + 9.3f, cp)
+                    }
+                }
+                y += rowH
+                seq++
+            }
+        }
+
+        drawFooter()
+        doc.finishPage(page)
+        writeDoc(doc, "Shift_Schedule_${cycle.startDateKey}_to_${cycle.endDateKey}.pdf")
+    }
+
+    suspend fun generateVibrationReportPdf(
+        records: List<VibrationRecord>,
+        title: String = "Vibration Analysis Report",
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        val normalCount = records.count { it.overallZone == VibrationZone.NORMAL }
+        val warningCount = records.count { it.overallZone == VibrationZone.WARNING }
+        val dangerCount = records.count { it.overallZone == VibrationZone.DANGER }
+        drawHeader(
+            pb,
+            title,
+            "ISO 10816-3 / ISO 20816-3 Severity Monitor • Velocity, Acceleration & Displacement",
+            "${records.size} Logs",
+        )
+        drawSpecWrap(
+            pb,
+            listOf(
+                "Total Readings" to "${records.size}",
+                "Normal (Green)" to "$normalCount",
+                "Warning (Yellow)" to "$warningCount",
+                "Danger (Red)" to "$dangerCount",
+                "Standard" to "ISO 20816-3",
+                "Generated" to MaintenanceRepository.todayKey(),
+            ),
+        )
+        if (records.isEmpty()) {
+            pb.canvas.drawText("No vibration readings recorded yet.", margin + 12f, pb.y + 24f, textPaint(10f, colorMuted))
+            pb.y += 40f
+        } else {
+            records.forEach { rec ->
+                val zColor = rec.overallZone.colorHex.toInt()
+                val notesLayout = if (rec.notes.isNotBlank()) {
+                    staticLayout("Notes: ${rec.notes}", textPaint(8f, colorText), (contentW - 28f).toInt())
+                } else null
+                val cardH = 88f + (notesLayout?.height?.plus(8f) ?: 0f)
+                pb.ensureSpace(cardH + 8f)
+                val startY = pb.y
+
+                // Card background & left severity stripe
+                pb.canvas.drawRoundRect(RectF(margin, startY, pageW - margin, startY + cardH), 5f, 5f, fillPaint(Color.WHITE))
+                pb.canvas.drawRoundRect(RectF(margin, startY, margin + 5f, startY + cardH), 4f, 4f, fillPaint(zColor))
+                pb.canvas.drawRoundRect(RectF(margin, startY, pageW - margin, startY + cardH), 5f, 5f, strokePaint(colorBorder, 0.7f))
+
+                // Top row: tag + name + zone badge
+                val badgePaint = textPaint(7.4f, Color.WHITE, bold = true)
+                val badgeLabel = rec.overallZone.labelEn
+                val badgeW = badgePaint.measureText(badgeLabel) + 14f
+                val badgeRect = RectF(pageW - margin - 8f - badgeW, startY + 7f, pageW - margin - 8f, startY + 23f)
+                pb.canvas.drawRoundRect(badgeRect, 4f, 4f, fillPaint(zColor))
+                pb.canvas.drawText(badgeLabel, badgeRect.left + 7f, badgeRect.top + 11f, badgePaint)
+
+                val headerTitle = listOf(rec.equipmentTag, rec.equipmentName).filter { it.isNotBlank() }.joinToString(" — ")
+                val titleMaxW = (badgeRect.left - (margin + 12f) - 8f)
+                pb.canvas.drawText(
+                    ellipsize(headerTitle, textPaint(9.5f, colorPrimary, bold = true), titleMaxW),
+                    margin + 12f,
+                    startY + 18f,
+                    textPaint(9.5f, colorPrimary, bold = true),
+                )
+
+                val metaLine = "${rec.machineGroup.titleEn} • ${if (rec.isFlexibleFoundation) "Flexible" else "Rigid"} • ${rec.recordedAt}"
+                pb.canvas.drawText(metaLine, margin + 12f, startY + 32f, textPaint(7.2f, colorMuted))
+
+                // Readings strip
+                val cellY = startY + 40f
+                val cellH = 34f
+                val gap = 6f
+                val cellW = (contentW - 24f - gap * 3f) / 4f
+                val maxV = maxOf(rec.velocityDeMms, rec.velocityNdeMms)
+                val maxA = maxOf(rec.accelerationDeG, rec.accelerationNdeG)
+                val items = listOf(
+                    Triple(
+                        "VELOCITY (mm/s)",
+                        "DE ${fmtPdfNum(rec.velocityDeMms)} / NDE ${fmtPdfNum(rec.velocityNdeMms)}",
+                        rec.machineGroup.evaluateVelocity(maxV, rec.isFlexibleFoundation).colorHex.toInt(),
+                    ),
+                    Triple(
+                        "ACCEL. (g RMS)",
+                        "DE ${fmtPdfNum(rec.accelerationDeG)} / NDE ${fmtPdfNum(rec.accelerationNdeG)}",
+                        VibrationThresholds.evaluateAccelerationG(maxA).colorHex.toInt(),
+                    ),
+                    Triple(
+                        "DISPLACEMENT (µm)",
+                        "${fmtPdfNum(rec.displacementUm)} µm p-p",
+                        VibrationThresholds.evaluateDisplacement(rec.displacementUm).colorHex.toInt(),
+                    ),
+                    Triple(
+                        "BEARING TEMP",
+                        rec.bearingTempC.takeIf { it.isNotBlank() }?.let { "$it °C" } ?: "-",
+                        colorPrimary,
+                    ),
+                )
+                items.forEachIndexed { i, (lbl, valStr, col) ->
+                    val cx = margin + 12f + i * (cellW + gap)
+                    pb.canvas.drawRoundRect(RectF(cx, cellY, cx + cellW, cellY + cellH), 4f, 4f, fillPaint(colorSlate))
+                    pb.canvas.drawRoundRect(RectF(cx, cellY, cx + cellW, cellY + cellH), 4f, 4f, strokePaint(col, 0.8f))
+                    pb.canvas.drawText(lbl, cx + 6f, cellY + 12f, textPaint(6.2f, colorMuted, bold = true))
+                    pb.canvas.drawText(ellipsize(valStr, textPaint(7.6f, col, bold = true), cellW - 10f), cx + 6f, cellY + 25f, textPaint(7.6f, col, bold = true))
+                }
+
+                if (notesLayout != null) {
+                    pb.canvas.save()
+                    pb.canvas.translate(margin + 12f, cellY + cellH + 8f)
+                    notesLayout.draw(pb.canvas)
+                    pb.canvas.restore()
+                }
+                pb.y = startY + cardH + 9f
+            }
+        }
+        drawSignatures(pb, "Vibration Technician", "Section Head (Electrical)")
+        pb.finish()
+        val suffix = if (records.size == 1) records.first().equipmentTag else MaintenanceRepository.todayKey()
+        writeDoc(doc, "Vibration_Report_$suffix.pdf")
+    }
+
+    suspend fun generateInsulationTestPdf(
+        records: List<InsulationTestRecord>,
+        title: String = "Insulation Resistance Test Sheet",
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        drawHeader(
+            pb,
+            title,
+            "Megger Insulation Test (MΩ / GΩ) • DAR • Continuity • Notes • فحص العازلية",
+            "${records.size} Sheet(s)",
+        )
+        if (records.isEmpty()) {
+            pb.canvas.drawText("No insulation resistance tests recorded yet.", margin + 12f, pb.y + 24f, textPaint(10f, colorMuted))
+            pb.y += 40f
+        } else {
+            records.forEach { rec ->
+                val notesLayout = staticLayout(
+                    rec.notes.ifBlank { "No notes recorded." },
+                    textPaint(8f, colorText),
+                    (contentW - 30f).toInt(),
+                )
+                val sheetH = 192f + notesLayout.height + 18f
+                pb.ensureSpace(sheetH.coerceAtMost(pageH - margin * 2f - footerReserve - 16f))
+                val startY = pb.y
+                val isPass = rec.contStatus.equals("PASS", ignoreCase = true)
+                val statusCol = if (isPass) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
+
+                pb.canvas.drawRoundRect(RectF(margin, startY, pageW - margin, startY + sheetH), 6f, 6f, fillPaint(Color.WHITE))
+                pb.canvas.drawRoundRect(RectF(margin, startY, pageW - margin, startY + 26f), 6f, 6f, fillPaint(colorSlate))
+                pb.canvas.drawText(
+                    ellipsize("${rec.equipmentTag} — ${rec.equipmentName}", textPaint(9.5f, colorPrimary, bold = true), contentW - 140f),
+                    margin + 10f,
+                    startY + 16.5f,
+                    textPaint(9.5f, colorPrimary, bold = true),
+                )
+                val voltBadge = "${rec.testVoltage} • ${rec.contStatus}"
+                val vbPaint = textPaint(7.4f, Color.WHITE, bold = true)
+                val vbW = vbPaint.measureText(voltBadge) + 14f
+                pb.canvas.drawRoundRect(RectF(pageW - margin - 8f - vbW, startY + 5f, pageW - margin - 8f, startY + 21f), 4f, 4f, fillPaint(statusCol))
+                pb.canvas.drawText(voltBadge, pageW - margin - 15f - vbW + 14f, startY + 15.5f, vbPaint)
+
+                var curY = startY + 38f
+                val meta = listOfNotNull(
+                    "Date: ${rec.testDate}",
+                    rec.temperatureC.takeIf { it.isNotBlank() }?.let { "Temp: ${it}°C" },
+                    rec.testerName.takeIf { it.isNotBlank() }?.let { "Tester: $it" },
+                ).joinToString("   •   ")
+                pb.canvas.drawText(meta, margin + 10f, curY, textPaint(7.6f, colorMuted, bold = true))
+                curY += 10f
+
+                // Insulation Table Header
+                val rowH = 17f
+                val colW = (contentW - 20f) / 2f
+                fun drawInsTable(x: Float, header: String, rows: List<Pair<String, InsulationReading>>) {
+                    pb.canvas.drawRect(x, curY, x + colW, curY + rowH, fillPaint(colorPrimary))
+                    pb.canvas.drawText(header, x + 6f, curY + 11.5f, textPaint(7.2f, Color.WHITE, bold = true))
+                    var ry = curY + rowH
+                    rows.forEach { (lbl, r) ->
+                        pb.canvas.drawRect(x, ry, x + colW, ry + rowH, strokePaint(colorBorder, 0.5f))
+                        pb.canvas.drawText(lbl, x + 6f, ry + 11.5f, textPaint(7.8f, colorPrimary, bold = true))
+                        val valText = if (r.value.isNotBlank()) "${r.value} ${r.unit.symbol}" else "-"
+                        pb.canvas.drawText(valText, x + 48f, ry + 11.5f, textPaint(7.8f, colorText, bold = true))
+                        val darText = if (r.dar.isNotBlank()) "DAR: ${r.dar}" else "DAR: -"
+                        val darStatus = r.darStatus()?.first?.let { " ($it)" } ?: ""
+                        pb.canvas.drawText(
+                            ellipsize("$darText$darStatus", textPaint(6.8f, colorMuted), colW - 116f),
+                            x + 112f,
+                            ry + 11.5f,
+                            textPaint(6.8f, colorMuted),
+                        )
+                        ry += rowH
+                    }
+                }
+                drawInsTable(
+                    margin + 10f,
+                    "PHASE TO GROUND • مع الأرضي",
+                    listOf("U – E" to rec.ue, "V – E" to rec.ve, "W – E" to rec.we),
+                )
+                drawInsTable(
+                    margin + 10f + colW,
+                    "PHASE TO PHASE • بين الفازات",
+                    listOf("U – V" to rec.uv, "V – W" to rec.vw, "W – U" to rec.wu),
+                )
+                curY += rowH * 4f + 12f
+
+                // Continuity strip
+                pb.canvas.drawRoundRect(RectF(margin + 10f, curY, pageW - margin - 10f, curY + 34f), 4f, 4f, fillPaint(colorSlate))
+                pb.canvas.drawRoundRect(RectF(margin + 10f, curY, pageW - margin - 10f, curY + 34f), 4f, 4f, strokePaint(statusCol, 0.7f))
+                pb.canvas.drawText("CONTINUITY / WINDING RESISTANCE (Ω) • فحص التوصيلية", margin + 16f, curY + 12f, textPaint(7f, colorMuted, bold = true))
+                val contStr = "U1–U2: ${rec.contU1U2.ifBlank { "-" }} Ω    |    V1–V2: ${rec.contV1V2.ifBlank { "-" }} Ω    |    W1–W2: ${rec.contW1W2.ifBlank { "-" }} Ω    |    Status: ${rec.contStatus}"
+                pb.canvas.drawText(contStr, margin + 16f, curY + 26f, textPaint(8f, statusCol, bold = true))
+                curY += 42f
+
+                // Bottom Notes box
+                pb.canvas.drawText("TEST SHEET NOTES • ملاحظات ورقة الفحص:", margin + 10f, curY + 8f, textPaint(7.2f, colorAccent, bold = true))
+                curY += 12f
+                val nbH = notesLayout.height + 12f
+                pb.canvas.drawRoundRect(RectF(margin + 10f, curY, pageW - margin - 10f, curY + nbH), 4f, 4f, fillPaint(Color.parseColor("#F8FAFC")))
+                pb.canvas.drawRoundRect(RectF(margin + 10f, curY, pageW - margin - 10f, curY + nbH), 4f, 4f, strokePaint(colorBorder, 0.5f))
+                pb.canvas.save()
+                pb.canvas.translate(margin + 15f, curY + 6f)
+                notesLayout.draw(pb.canvas)
+                pb.canvas.restore()
+
+                pb.canvas.drawRoundRect(RectF(margin, startY, pageW - margin, startY + sheetH), 6f, 6f, strokePaint(colorBorder, 0.8f))
+                pb.y = startY + sheetH + 12f
+            }
+        }
+        drawSignatures(pb, "Testing Engineer", "Section Head (Electrical)")
+        pb.finish()
+        val suffix = if (records.size == 1) records.first().equipmentTag else MaintenanceRepository.todayKey()
+        writeDoc(doc, "Insulation_Test_$suffix.pdf")
+    }
+
+    suspend fun generateLubricationPdf(
+        records: List<LubricationRecord>,
+        focused: LubricationRecord? = null,
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        drawHeader(
+            pb,
+            "Lubrication & Batch Dosing",
+            "Bearing Grease Intervals & Scheduled Dose Alerts • جدول التشحيم والجرعات",
+            "${records.size} Motors",
+        )
+        if (focused != null) {
+            pb.canvas.drawText("SELECTED MOTOR BATCH SCHEDULE • ${focused.tag}", margin, pb.y + 9f, textPaint(8.8f, colorPrimary, bold = true))
+            pb.y += 14f
+            drawSpecWrap(
+                pb,
+                listOf(
+                    "Tag No." to focused.tag,
+                    "Equipment" to focused.equipmentName,
+                    "DE / NDE" to "${focused.bearingFront.ifBlank { "-" }} / ${focused.bearingRear.ifBlank { "-" }}",
+                    "Total Qty" to if (focused.totalQuantityGrams > 0) "${fmtPdfNum(focused.totalQuantityGrams)} g" else "-",
+                    "Dose Qty" to if (focused.doseQuantityGrams > 0) "${fmtPdfNum(focused.doseQuantityGrams)} g" else "-",
+                    "Progress" to "${focused.completedDoses} / ${focused.totalDoses.coerceAtLeast(1)} doses",
+                    "Dose Gap" to if (focused.doseIntervalHours > 0) "${fmtPdfNum(focused.doseIntervalHours)} h" else "Auto on Dose 2",
+                    "Cycle Interval" to if (focused.intervalHours > 0) "${fmtPdfNum(focused.intervalHours)} h" else "-",
+                    "Next Due" to focused.nextDoseAt.replace("T", " ").take(16).ifBlank { "-" },
+                ),
+            )
+            // Compute projected dose list
+            val totalD = focused.totalDoses.coerceIn(1, 24)
+            if (totalD > 1) {
+                val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                val shortFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                fun parseMs(s: String): Long? = try { isoFmt.parse(s)?.time } catch (_: Exception) {
+                    try { shortFmt.parse(s)?.time } catch (_: Exception) { null }
+                }
+                val gapMs = (focused.doseIntervalHours * 3600_000.0).toLong()
+                val nextMs = parseMs(focused.nextDoseAt)
+                val rowH = 16f
+                pb.ensureSpace(rowH * (totalD + 1) + 12f)
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
+                pb.canvas.drawText("Dose #", margin + 6f, pb.y + 11f, textPaint(7.4f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Quantity", margin + 70f, pb.y + 11f, textPaint(7.4f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Status", margin + 160f, pb.y + 11f, textPaint(7.4f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Timestamp / Projected Due", margin + 260f, pb.y + 11f, textPaint(7.4f, Color.WHITE, bold = true))
+                pb.y += rowH
+                for (i in 1..totalD) {
+                    val status = when {
+                        i <= focused.completedDoses -> "COMPLETED"
+                        i == focused.completedDoses + 1 -> "NEXT DUE"
+                        else -> "SCHEDULED"
+                    }
+                    val tsStr = when {
+                        i <= focused.completedDoses -> focused.doseHistory.getOrNull(i - 1)?.replace("T", " ")?.take(16) ?: "Done"
+                        i == focused.completedDoses + 1 -> nextMs?.let { shortFmt.format(Date(it)) } ?: "-"
+                        nextMs != null && gapMs > 0 -> shortFmt.format(Date(nextMs + gapMs * (i - focused.completedDoses - 1)))
+                        else -> "TBD"
+                    }
+                    pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.4f))
+                    pb.canvas.drawText("Dose $i", margin + 6f, pb.y + 11f, textPaint(7.5f, colorText, bold = true))
+                    pb.canvas.drawText(if (focused.doseQuantityGrams > 0) "${fmtPdfNum(focused.doseQuantityGrams)} g" else "-", margin + 70f, pb.y + 11f, textPaint(7.5f, colorText))
+                    pb.canvas.drawText(status, margin + 160f, pb.y + 11f, textPaint(7.2f, if (i <= focused.completedDoses) Color.parseColor("#16A34A") else colorPrimary, bold = true))
+                    pb.canvas.drawText(tsStr, margin + 260f, pb.y + 11f, textPaint(7.4f, colorMuted))
+                    pb.y += rowH
+                }
+                pb.y += 14f
+            }
+        }
+
+        pb.canvas.drawText("REGISTERED MOTORS (${records.size})", margin, pb.y + 9f, textPaint(8.8f, colorPrimary, bold = true))
+        pb.y += 14f
+        val rowH = 17f
+        val c1 = contentW * 0.20f; val c2 = contentW * 0.24f; val c3 = contentW * 0.14f; val c4 = contentW * 0.18f
+        pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
+        pb.canvas.drawText("Tag", margin + 5f, pb.y + 11.5f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("DE / NDE", margin + c1 + 5f, pb.y + 11.5f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Doses", margin + c1 + c2 + 5f, pb.y + 11.5f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Qty / Gap", margin + c1 + c2 + c3 + 5f, pb.y + 11.5f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Next Due", margin + c1 + c2 + c3 + c4 + 5f, pb.y + 11.5f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.y += rowH
+
+        if (records.isEmpty()) {
+            pb.canvas.drawText("No lubrication motors registered.", margin + 8f, pb.y + 14f, textPaint(9f, colorMuted))
+            pb.y += 26f
+        } else {
+            records.forEach { r ->
+                pb.ensureSpace(rowH + 3f)
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.45f))
+                pb.canvas.drawText(ellipsize(r.tag, textPaint(7.2f, colorPrimary, bold = true), c1 - 8f), margin + 5f, pb.y + 11.5f, textPaint(7.2f, colorPrimary, bold = true))
+                pb.canvas.drawText(ellipsize("${r.bearingFront.ifBlank { "-" }} / ${r.bearingRear.ifBlank { "-" }}", textPaint(7f, colorText), c2 - 8f), margin + c1 + 5f, pb.y + 11.5f, textPaint(7f, colorText))
+                pb.canvas.drawText("${r.completedDoses}/${r.totalDoses.coerceAtLeast(1)}", margin + c1 + c2 + 5f, pb.y + 11.5f, textPaint(7.2f, colorText, bold = true))
+                val qg = listOfNotNull(
+                    r.totalQuantityGrams.takeIf { it > 0 }?.let { "${fmtPdfNum(it)}g" },
+                    r.doseIntervalHours.takeIf { it > 0 }?.let { "${fmtPdfNum(it)}h" },
+                ).joinToString(" / ").ifBlank { "${fmtPdfNum(r.intervalHours)}h" }
+                pb.canvas.drawText(ellipsize(qg, textPaint(7f, colorText), c3 + 12f), margin + c1 + c2 + c3 + 5f, pb.y + 11.5f, textPaint(7f, colorText))
+                val nextStr = r.nextDoseAt.replace("T", " ").take(16).ifBlank { r.lastGreaseAt.replace("T", " ").take(16).ifBlank { "-" } }
+                pb.canvas.drawText(nextStr, margin + c1 + c2 + c3 + c4 + 5f, pb.y + 11.5f, textPaint(6.8f, colorMuted))
+                pb.y += rowH
+            }
+        }
+        drawSignatures(pb, "Lubrication Technician", "Maintenance Planner")
+        pb.finish()
+        writeDoc(doc, "Lubrication_${focused?.tag ?: MaintenanceRepository.todayKey()}.pdf")
+    }
+
+    suspend fun generateMasterDataPdf(
+        subTab: Int,
+        employees: List<Employee>,
+        equipment: List<EquipmentItem>,
+        categories: List<WorkCategory>,
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        val rowH = 16.5f
+        when (subTab) {
+            0 -> {
+                drawHeader(pb, "Staff Directory", "Maintenance Personnel Master List", "${employees.size} Staff")
+                val c1 = contentW * 0.14f; val c2 = contentW * 0.15f; val c3 = contentW * 0.34f; val c4 = contentW * 0.21f
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
+                pb.canvas.drawText("Code", margin + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("SAP No.", margin + c1 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Full Name", margin + c1 + c2 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Job Title", margin + c1 + c2 + c3 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Area", margin + c1 + c2 + c3 + c4 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.y += rowH
+                employees.forEach { e ->
+                    pb.ensureSpace(rowH + 3f)
+                    pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.4f))
+                    pb.canvas.drawText(e.codeNo, margin + 5f, pb.y + 11f, textPaint(7f, colorPrimary, bold = true))
+                    pb.canvas.drawText(e.sapNo, margin + c1 + 5f, pb.y + 11f, textPaint(7f, colorText))
+                    pb.canvas.drawText(ellipsize(e.name, textPaint(7.2f, colorText, bold = true), c3 - 8f), margin + c1 + c2 + 5f, pb.y + 11f, textPaint(7.2f, colorText, bold = true))
+                    pb.canvas.drawText(ellipsize(e.jobTitle, textPaint(6.8f, colorMuted), c4 - 8f), margin + c1 + c2 + c3 + 5f, pb.y + 11f, textPaint(6.8f, colorMuted))
+                    pb.canvas.drawText(ellipsize(e.area, textPaint(6.8f, colorMuted), contentW - (c1 + c2 + c3 + c4) - 8f), margin + c1 + c2 + c3 + c4 + 5f, pb.y + 11f, textPaint(6.8f, colorMuted))
+                    pb.y += rowH
+                }
+                pb.finish()
+                writeDoc(doc, "MasterData_Staff_${MaintenanceRepository.todayKey()}.pdf")
+            }
+            1 -> {
+                drawHeader(pb, "Equipment Master Directory", "Tags, Serial Numbers, SAP Codes & Key Specs", "${equipment.size} Tags")
+                val c1 = contentW * 0.17f; val c2 = contentW * 0.27f; val c3 = contentW * 0.17f; val c4 = contentW * 0.15f
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
+                pb.canvas.drawText("Tag No.", margin + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Equipment Name", margin + c1 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Serial No.", margin + c1 + c2 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("SAP Code", margin + c1 + c2 + c3 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("kW / V / Bearings", margin + c1 + c2 + c3 + c4 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.y += rowH
+                equipment.forEach { eq ->
+                    pb.ensureSpace(rowH + 3f)
+                    pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.4f))
+                    pb.canvas.drawText(ellipsize(eq.tag, textPaint(6.8f, colorPrimary, bold = true), c1 - 8f), margin + 5f, pb.y + 11f, textPaint(6.8f, colorPrimary, bold = true))
+                    pb.canvas.drawText(ellipsize(eq.description, textPaint(6.8f, colorText), c2 - 8f), margin + c1 + 5f, pb.y + 11f, textPaint(6.8f, colorText))
+                    pb.canvas.drawText(ellipsize(eq.serialNumber.ifBlank { "-" }, textPaint(6.8f, colorText), c3 - 8f), margin + c1 + c2 + 5f, pb.y + 11f, textPaint(6.8f, colorText))
+                    pb.canvas.drawText(ellipsize(eq.sapCode.ifBlank { "-" }, textPaint(6.8f, colorText), c4 - 8f), margin + c1 + c2 + c3 + 5f, pb.y + 11f, textPaint(6.8f, colorText))
+                    pb.canvas.drawText(ellipsize(eq.quickSpecSummary.ifBlank { "-" }, textPaint(6.3f, colorMuted), contentW - (c1 + c2 + c3 + c4) - 8f), margin + c1 + c2 + c3 + c4 + 5f, pb.y + 11f, textPaint(6.3f, colorMuted))
+                    pb.y += rowH
+                }
+                pb.finish()
+                writeDoc(doc, "MasterData_Equipment_${MaintenanceRepository.todayKey()}.pdf")
+            }
+            else -> {
+                drawHeader(pb, "Work Categories", "Configured Maintenance Work Types", "${categories.size} Types")
+                val c1 = contentW * 0.40f; val c2 = contentW * 0.44f
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
+                pb.canvas.drawText("Category Name", margin + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Description / Arabic", margin + c1 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.canvas.drawText("Status", margin + c1 + c2 + 5f, pb.y + 11f, textPaint(7.2f, Color.WHITE, bold = true))
+                pb.y += rowH
+                categories.forEach { cat ->
+                    pb.ensureSpace(rowH + 3f)
+                    pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.4f))
+                    pb.canvas.drawText(ellipsize(cat.name, textPaint(7.2f, colorPrimary, bold = true), c1 - 8f), margin + 5f, pb.y + 11f, textPaint(7.2f, colorPrimary, bold = true))
+                    pb.canvas.drawText(ellipsize(cat.description, textPaint(7.2f, colorText), c2 - 8f), margin + c1 + 5f, pb.y + 11f, textPaint(7.2f, colorText))
+                    pb.canvas.drawText(if (cat.isActive) "Active" else "Inactive", margin + c1 + c2 + 5f, pb.y + 11f, textPaint(7f, if (cat.isActive) Color.parseColor("#16A34A") else colorMuted, bold = true))
+                    pb.y += rowH
+                }
+                pb.finish()
+                writeDoc(doc, "MasterData_Categories_${MaintenanceRepository.todayKey()}.pdf")
+            }
+        }
+    }
+
+    private fun fmtPdfNum(v: Double): String =
+        if (v == 0.0) "0" else String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+
+    suspend fun generateSchedulePdf(
+        tasks: List<ScheduledTask>,
+        monthLabel: String,
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        val today = MaintenanceRepository.todayKey()
+        val dueToday = tasks.count { it.scheduledDate == today && !it.isCompleted }
+        val overdue = tasks.count { it.scheduledDate < today && !it.isCompleted }
+        drawHeader(
+            pb,
+            "PM & Pending Works Schedule",
+            "Month: $monthLabel • Reminder: 7:45 AM • جدول الصيانة الوقائية والأعمال المعلقة",
+            "${tasks.size} Tasks",
+        )
+        drawSpecWrap(
+            pb,
+            listOf(
+                "Total Scheduled" to "${tasks.size}",
+                "Due Today (Red)" to "$dueToday",
+                "Overdue" to "$overdue",
+                "Completed" to "${tasks.count { it.isCompleted }}",
+                "Reminder Time" to "07:45 AM",
+                "Generated" to today,
+            ),
+        )
+        val rowH = 18f
+        val c1 = contentW * 0.16f; val c2 = contentW * 0.17f; val c3 = contentW * 0.16f; val c4 = contentW * 0.36f
+        pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(colorPrimary))
+        pb.canvas.drawText("Date", margin + 5f, pb.y + 12f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Type", margin + c1 + 5f, pb.y + 12f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Tag", margin + c1 + c2 + 5f, pb.y + 12f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Task / Notes", margin + c1 + c2 + c3 + 5f, pb.y + 12f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.canvas.drawText("Status", margin + c1 + c2 + c3 + c4 + 5f, pb.y + 12f, textPaint(7.2f, Color.WHITE, bold = true))
+        pb.y += rowH
+
+        if (tasks.isEmpty()) {
+            pb.canvas.drawText("No scheduled tasks found.", margin + 8f, pb.y + 14f, textPaint(9f, colorMuted))
+            pb.y += 28f
+        } else {
+            tasks.forEach { t ->
+                pb.ensureSpace(rowH + 3f)
+                val isRed = !t.isCompleted && t.scheduledDate <= today
+                val rowBg = when {
+                    t.isCompleted -> Color.parseColor("#ECFDF5")
+                    isRed -> Color.parseColor("#FEF2F2")
+                    else -> Color.WHITE
+                }
+                val statusText = when {
+                    t.isCompleted -> "DONE"
+                    t.scheduledDate == today -> "TODAY!"
+                    t.scheduledDate < today -> "OVERDUE"
+                    else -> "SCHEDULED"
+                }
+                val statusCol = when {
+                    t.isCompleted -> Color.parseColor("#16A34A")
+                    isRed -> Color.parseColor("#DC2626")
+                    else -> colorPrimary
+                }
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, fillPaint(rowBg))
+                pb.canvas.drawRect(margin, pb.y, pageW - margin, pb.y + rowH, strokePaint(colorBorder, 0.4f))
+                pb.canvas.drawText(t.scheduledDate, margin + 5f, pb.y + 12f, textPaint(7f, statusCol, bold = true))
+                pb.canvas.drawText(ellipsize(t.taskType.labelEn, textPaint(6.8f, colorText), c2 - 6f), margin + c1 + 5f, pb.y + 12f, textPaint(6.8f, colorText))
+                pb.canvas.drawText(ellipsize(t.equipmentTag.ifBlank { "-" }, textPaint(7f, colorPrimary, bold = true), c3 - 6f), margin + c1 + c2 + 5f, pb.y + 12f, textPaint(7f, colorPrimary, bold = true))
+                val desc = if (t.notes.isNotBlank()) "${t.title} — ${t.notes}" else t.title
+                pb.canvas.drawText(ellipsize(desc, textPaint(7f, colorText), c4 - 6f), margin + c1 + c2 + c3 + 5f, pb.y + 12f, textPaint(7f, colorText))
+                pb.canvas.drawText(statusText, margin + c1 + c2 + c3 + c4 + 5f, pb.y + 12f, textPaint(6.8f, statusCol, bold = true))
+                pb.y += rowH
+            }
+        }
+        drawSignatures(pb, "Maintenance Planner", "Section Head (Electrical)")
+        pb.finish()
+        writeDoc(doc, "PM_Schedule_$today.pdf")
     }
 
     // ---------- Sharing Helpers ----------

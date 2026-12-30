@@ -7,17 +7,28 @@ import com.example.report.data.db.AttendanceEntity
 import com.example.report.data.db.EmployeeEntity
 import com.example.report.data.db.EquipmentEntity
 import com.example.report.data.db.EvaluationEntity
+import com.example.report.data.db.InsulationTestEntity
 import com.example.report.data.db.LubricationEntity
 import com.example.report.data.db.ReportEntity
 import com.example.report.data.db.ReportTechnicianEntity
+import com.example.report.data.db.ScheduledTaskEntity
+import com.example.report.data.db.VibrationRecordEntity
 import com.example.report.data.db.WorkCategoryEntity
 import com.example.report.data.model.AttendanceRecord
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EmployeeEvaluation
 import com.example.report.data.model.EquipmentItem
+import com.example.report.data.model.InsulationReading
+import com.example.report.data.model.InsulationTestRecord
+import com.example.report.data.model.IsoMachineGroup
 import com.example.report.data.model.LubricationRecord
 import com.example.report.data.model.MaintenanceReport
 import com.example.report.data.model.ReportTechnician
+import com.example.report.data.model.ResistanceUnit
+import com.example.report.data.model.ScheduledTask
+import com.example.report.data.model.ScheduledTaskType
+import com.example.report.data.model.VibrationRecord
+import com.example.report.data.model.VibrationZone
 import com.example.report.data.model.WorkCategory
 import com.example.report.data.model.WorkType
 import kotlinx.coroutines.Dispatchers
@@ -344,6 +355,59 @@ class MaintenanceRepository(
         )
     }
 
+    suspend fun saveAttendanceBatch(records: List<AttendanceRecord>): Int = withContext(Dispatchers.IO) {
+        if (records.isEmpty()) return@withContext 0
+        val now = nowIso()
+        val entities = records
+            .filter { it.employeeCode.isNotBlank() && it.attendanceDate.isNotBlank() }
+            .map {
+                AttendanceEntity(
+                    employeeCode = it.employeeCode.trim(),
+                    attendanceDate = it.attendanceDate.trim(),
+                    status = it.status.trim(),
+                    shiftFrom = it.shiftFrom.trim(),
+                    shiftTo = it.shiftTo.trim(),
+                    notes = it.notes.trim(),
+                    updatedAt = now,
+                )
+            }
+        db.withTransaction {
+            db.attendanceDao().upsertAll(entities)
+        }
+        entities.size
+    }
+
+    suspend fun getAttendanceForDate(date: String): List<AttendanceRecord> = withContext(Dispatchers.IO) {
+        db.attendanceDao().getForDate(date.trim()).map {
+            AttendanceRecord(
+                id = it.id,
+                employeeCode = it.employeeCode,
+                attendanceDate = it.attendanceDate,
+                status = it.status,
+                shiftFrom = it.shiftFrom,
+                shiftTo = it.shiftTo,
+                notes = it.notes,
+                updatedAt = it.updatedAt,
+            )
+        }
+    }
+
+    suspend fun getAttendanceInRange(fromDate: String, toDate: String): List<AttendanceRecord> =
+        withContext(Dispatchers.IO) {
+            db.attendanceDao().getInRange(fromDate.trim(), toDate.trim()).map {
+                AttendanceRecord(
+                    id = it.id,
+                    employeeCode = it.employeeCode,
+                    attendanceDate = it.attendanceDate,
+                    status = it.status,
+                    shiftFrom = it.shiftFrom,
+                    shiftTo = it.shiftTo,
+                    notes = it.notes,
+                    updatedAt = it.updatedAt,
+                )
+            }
+        }
+
     suspend fun getAttendance(
         employeeCode: String,
         fromDate: String? = null,
@@ -370,13 +434,14 @@ class MaintenanceRepository(
     ): Map<String, Int> {
         val rows = getAttendance(employeeCode, fromDate, toDate)
         val counts = mutableMapOf(
-            "Present" to 0,
-            "Absent" to 0,
-            "Sick Leave" to 0,
-            "Annual Leave" to 0,
-            "Shift Change" to 0,
+            "Shift A" to 0,
+            "Shift B" to 0,
+            "Shift C" to 0,
             "Rest" to 0,
-            "Present on Rest Day" to 0,
+            "Leave" to 0,
+            "Sick Leave" to 0,
+            "Absent" to 0,
+            "Not Reported" to 0,
         )
         rows.forEach { r ->
             counts[r.status] = (counts[r.status] ?: 0) + 1
@@ -407,12 +472,229 @@ class MaintenanceRepository(
                 intervalHours = record.intervalHours,
                 lastGreaseAt = record.lastGreaseAt,
                 updatedAt = nowIso(),
+                totalQuantityGrams = record.totalQuantityGrams,
+                doseQuantityGrams = record.doseQuantityGrams,
+                totalDoses = record.totalDoses.coerceAtLeast(1),
+                completedDoses = record.completedDoses.coerceIn(0, record.totalDoses.coerceAtLeast(1)),
+                doseIntervalHours = record.doseIntervalHours.coerceAtLeast(0.0),
+                firstDoseAt = record.firstDoseAt,
+                secondDoseAt = record.secondDoseAt,
+                nextDoseAt = record.nextDoseAt,
+                doseHistory = json.encodeToString(record.doseHistory),
             ),
         )
     }
 
     suspend fun confirmLubrication(tag: String) = withContext(Dispatchers.IO) {
-        db.lubricationDao().confirmLubrication(tag.trim(), nowIso())
+        val now = nowIso()
+        val existing = db.lubricationDao().getByTag(tag.trim()) ?: run {
+            db.lubricationDao().confirmLubrication(tag.trim(), now)
+            return@withContext
+        }
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+        val nowMillis = try { isoFmt.parse(now)?.time ?: System.currentTimeMillis() } catch (_: Exception) { System.currentTimeMillis() }
+
+        val history = decodeStringList(existing.doseHistory).toMutableList()
+        val totalDoses = existing.totalDoses.coerceAtLeast(1)
+
+        // Start a fresh cycle if the previous batch cycle was already completed
+        val startingFresh = existing.completedDoses >= totalDoses
+        val prevCompleted = if (startingFresh) 0 else existing.completedDoses
+        val newCompleted = prevCompleted + 1
+
+        val firstDoseAt = if (startingFresh || existing.firstDoseAt.isBlank()) now else existing.firstDoseAt
+        var secondDoseAt = if (startingFresh) "" else existing.secondDoseAt
+        var doseIntervalHours = existing.doseIntervalHours
+
+        if (newCompleted == 2) {
+            secondDoseAt = now
+            // Auto-calculate interval between dose 1 and dose 2 if user didn't lock a manual one > 0
+            if (doseIntervalHours <= 0.0) {
+                val firstMs = try { isoFmt.parse(firstDoseAt)?.time } catch (_: Exception) { null }
+                if (firstMs != null && nowMillis > firstMs) {
+                    doseIntervalHours = ((nowMillis - firstMs) / 3600_000.0).coerceAtLeast(0.01)
+                }
+            }
+        }
+
+        val nextDoseAt = if (newCompleted < totalDoses) {
+            val gapHours = when {
+                doseIntervalHours > 0.0 -> doseIntervalHours
+                existing.intervalHours > 0.0 -> existing.intervalHours
+                else -> 0.0
+            }
+            if (gapHours > 0.0) {
+                isoFmt.format(Date(nowMillis + (gapHours * 3600_000.0).toLong()))
+            } else {
+                ""
+            }
+        } else {
+            // All batch doses done; schedule next full cycle using main intervalHours
+            if (existing.intervalHours > 0.0) {
+                isoFmt.format(Date(nowMillis + (existing.intervalHours * 3600_000.0).toLong()))
+            } else {
+                ""
+            }
+        }
+
+        if (startingFresh) history.clear()
+        history.add(now)
+
+        db.lubricationDao().upsert(
+            existing.copy(
+                lastGreaseAt = now,
+                updatedAt = now,
+                completedDoses = newCompleted,
+                doseIntervalHours = doseIntervalHours,
+                firstDoseAt = firstDoseAt,
+                secondDoseAt = secondDoseAt,
+                nextDoseAt = nextDoseAt,
+                doseHistory = json.encodeToString(history.takeLast(50)),
+            ),
+        )
+    }
+
+    suspend fun resetLubricationCycle(tag: String) = withContext(Dispatchers.IO) {
+        val existing = db.lubricationDao().getByTag(tag.trim()) ?: return@withContext
+        db.lubricationDao().upsert(
+            existing.copy(
+                completedDoses = 0,
+                firstDoseAt = "",
+                secondDoseAt = "",
+                nextDoseAt = "",
+                doseHistory = "[]",
+                updatedAt = nowIso(),
+            ),
+        )
+    }
+
+    // ---------- Vibration Monitoring (ISO 20816-3) ----------
+    suspend fun getAllVibrationRecords(): List<VibrationRecord> = withContext(Dispatchers.IO) {
+        db.vibrationDao().getAll().map { it.toModel() }
+    }
+
+    suspend fun getVibrationByTag(tag: String): List<VibrationRecord> = withContext(Dispatchers.IO) {
+        db.vibrationDao().getByTag(tag.trim()).map { it.toModel() }
+    }
+
+    suspend fun saveVibrationRecord(record: VibrationRecord): Long = withContext(Dispatchers.IO) {
+        val now = nowIso()
+        db.vibrationDao().insert(
+            VibrationRecordEntity(
+                id = record.id,
+                equipmentTag = record.equipmentTag.trim(),
+                equipmentName = record.equipmentName.trim(),
+                recordedDate = record.recordedDate,
+                recordedAt = record.recordedAt.ifBlank { now },
+                machineGroup = record.machineGroup.key,
+                foundation = if (record.isFlexibleFoundation) "FLEXIBLE" else "RIGID",
+                velocityMms = record.velocityDeMms,
+                velocityNdeMms = record.velocityNdeMms,
+                accelerationG = record.accelerationDeG,
+                accelerationNdeG = record.accelerationNdeG,
+                displacementUm = record.displacementUm,
+                bearingTempC = record.bearingTempC.trim(),
+                overallZone = record.overallZone.key,
+                notes = record.notes.trim(),
+                createdAt = record.createdAt.ifBlank { now },
+            ),
+        )
+    }
+
+    suspend fun deleteVibrationRecord(id: Long) = withContext(Dispatchers.IO) {
+        db.vibrationDao().deleteById(id)
+    }
+
+    // ---------- Insulation Resistance Tests (Megger / IEEE 43) ----------
+    suspend fun getAllInsulationTests(): List<InsulationTestRecord> = withContext(Dispatchers.IO) {
+        db.insulationTestDao().getAll().map { it.toModel() }
+    }
+
+    suspend fun getInsulationTestsByTag(tag: String): List<InsulationTestRecord> = withContext(Dispatchers.IO) {
+        db.insulationTestDao().getByTag(tag.trim()).map { it.toModel() }
+    }
+
+    suspend fun saveInsulationTest(record: InsulationTestRecord): Long = withContext(Dispatchers.IO) {
+        val now = nowIso()
+        db.insulationTestDao().insert(
+            InsulationTestEntity(
+                id = record.id,
+                equipmentTag = record.equipmentTag.trim(),
+                equipmentName = record.equipmentName.trim(),
+                testDate = record.testDate,
+                testVoltage = record.testVoltage.trim(),
+                temperatureC = record.temperatureC.trim(),
+                testerName = record.testerName.trim(),
+                ueValue = record.ue.value.trim(),
+                ueUnit = record.ue.unit.symbol,
+                ueDar = record.ue.dar.trim(),
+                veValue = record.ve.value.trim(),
+                veUnit = record.ve.unit.symbol,
+                veDar = record.ve.dar.trim(),
+                weValue = record.we.value.trim(),
+                weUnit = record.we.unit.symbol,
+                weDar = record.we.dar.trim(),
+                uvValue = record.uv.value.trim(),
+                uvUnit = record.uv.unit.symbol,
+                uvDar = record.uv.dar.trim(),
+                vwValue = record.vw.value.trim(),
+                vwUnit = record.vw.unit.symbol,
+                vwDar = record.vw.dar.trim(),
+                wuValue = record.wu.value.trim(),
+                wuUnit = record.wu.unit.symbol,
+                wuDar = record.wu.dar.trim(),
+                contU1U2 = record.contU1U2.trim(),
+                contV1V2 = record.contV1V2.trim(),
+                contW1W2 = record.contW1W2.trim(),
+                contStatus = record.contStatus,
+                notes = record.notes.trim(),
+                createdAt = record.createdAt.ifBlank { now },
+            ),
+        )
+    }
+
+    suspend fun deleteInsulationTest(id: Long) = withContext(Dispatchers.IO) {
+        db.insulationTestDao().deleteById(id)
+    }
+
+    // ---------- Preventive Maintenance & Pending Works Schedule ----------
+    suspend fun getAllScheduledTasks(): List<ScheduledTask> = withContext(Dispatchers.IO) {
+        db.scheduledTaskDao().getAll().map { it.toModel() }
+    }
+
+    suspend fun getScheduledTasksByDate(date: String): List<ScheduledTask> = withContext(Dispatchers.IO) {
+        db.scheduledTaskDao().getByDate(date).map { it.toModel() }
+    }
+
+    suspend fun getPendingTasksWithReminders(): List<ScheduledTask> = withContext(Dispatchers.IO) {
+        db.scheduledTaskDao().getPendingWithReminders().map { it.toModel() }
+    }
+
+    suspend fun saveScheduledTask(task: ScheduledTask): Long = withContext(Dispatchers.IO) {
+        val now = nowIso()
+        db.scheduledTaskDao().upsert(
+            ScheduledTaskEntity(
+                id = task.id,
+                scheduledDate = task.scheduledDate.trim(),
+                taskType = task.taskType.key,
+                equipmentTag = task.equipmentTag.trim(),
+                equipmentName = task.equipmentName.trim(),
+                title = task.title.trim(),
+                notes = task.notes.trim(),
+                isCompleted = if (task.isCompleted) 1 else 0,
+                reminderEnabled = if (task.reminderEnabled) 1 else 0,
+                createdAt = task.createdAt.ifBlank { now },
+                updatedAt = now,
+            ),
+        )
+    }
+
+    suspend fun setScheduledTaskCompleted(id: Long, completed: Boolean) = withContext(Dispatchers.IO) {
+        db.scheduledTaskDao().setCompleted(id, if (completed) 1 else 0, nowIso())
+    }
+
+    suspend fun deleteScheduledTask(id: Long) = withContext(Dispatchers.IO) {
+        db.scheduledTaskDao().deleteById(id)
     }
 
     // ---------- Work Categories ----------
@@ -486,6 +768,7 @@ class MaintenanceRepository(
                         put("bearing_de", e.bearingDe); put("bearing_nde", e.bearingNde)
                         put("grease_type", e.greaseType); put("make", e.make)
                         put("stock_qty", e.stockQty); put("notes", e.notes)
+                        put("serial_number", e.serialNumber); put("sap_code", e.sapCode)
                     })
                 }
             })
@@ -602,6 +885,8 @@ class MaintenanceRepository(
                         make = o.str("make"),
                         stockQty = o.str("stock_qty", "stockQty"),
                         notes = o.str("notes"),
+                        serialNumber = o.str("serial_number", "serialNumber"),
+                        sapCode = o.str("sap_code", "sapCode"),
                     ),
                 )
                 eqCount++
@@ -734,14 +1019,41 @@ class MaintenanceRepository(
 
     // ---------- Mappers ----------
     private fun EquipmentEntity.toModel() = EquipmentItem(
-        tag, description, type, kw, rpm, amps, voltage, frame,
-        bearingDe, bearingNde, greaseType, make, stockQty, notes,
+        tag = tag,
+        description = description,
+        type = type,
+        kw = kw,
+        rpm = rpm,
+        amps = amps,
+        voltage = voltage,
+        frame = frame,
+        bearingDe = bearingDe,
+        bearingNde = bearingNde,
+        greaseType = greaseType,
+        make = make,
+        stockQty = stockQty,
+        notes = notes,
+        serialNumber = serialNumber,
+        sapCode = sapCode,
     )
 
     private fun EquipmentItem.toEntity() = EquipmentEntity(
-        tag.trim(), description.trim(), type.trim(), kw.trim(), rpm.trim(), amps.trim(),
-        voltage.trim(), frame.trim(), bearingDe.trim(), bearingNde.trim(), greaseType.trim(),
-        make.trim(), stockQty.trim(), notes.trim(),
+        tag = tag.trim(),
+        description = description.trim(),
+        type = type.trim(),
+        kw = kw.trim(),
+        rpm = rpm.trim(),
+        amps = amps.trim(),
+        voltage = voltage.trim(),
+        frame = frame.trim(),
+        bearingDe = bearingDe.trim(),
+        bearingNde = bearingNde.trim(),
+        greaseType = greaseType.trim(),
+        make = make.trim(),
+        stockQty = stockQty.trim(),
+        notes = notes.trim(),
+        serialNumber = serialNumber.trim(),
+        sapCode = sapCode.trim(),
     )
 
     private fun EmployeeEntity.toModel() = Employee(codeNo, sapNo, name, jobTitle, area)
@@ -751,6 +1063,76 @@ class MaintenanceRepository(
     )
 
     private fun LubricationEntity.toModel() = LubricationRecord(
-        tag, equipmentName, bearingFront, bearingRear, intervalHours, lastGreaseAt, updatedAt,
+        tag = tag,
+        equipmentName = equipmentName,
+        bearingFront = bearingFront,
+        bearingRear = bearingRear,
+        intervalHours = intervalHours,
+        lastGreaseAt = lastGreaseAt,
+        updatedAt = updatedAt,
+        totalQuantityGrams = totalQuantityGrams,
+        doseQuantityGrams = doseQuantityGrams,
+        totalDoses = totalDoses.coerceAtLeast(1),
+        completedDoses = completedDoses,
+        doseIntervalHours = doseIntervalHours,
+        firstDoseAt = firstDoseAt,
+        secondDoseAt = secondDoseAt,
+        nextDoseAt = nextDoseAt,
+        doseHistory = decodeStringList(doseHistory),
+    )
+
+    private fun VibrationRecordEntity.toModel() = VibrationRecord(
+        id = id,
+        equipmentTag = equipmentTag,
+        equipmentName = equipmentName,
+        recordedDate = recordedDate,
+        recordedAt = recordedAt,
+        machineGroup = IsoMachineGroup.fromKey(machineGroup),
+        isFlexibleFoundation = foundation.equals("FLEXIBLE", ignoreCase = true),
+        velocityDeMms = velocityMms,
+        velocityNdeMms = velocityNdeMms,
+        accelerationDeG = accelerationG,
+        accelerationNdeG = accelerationNdeG,
+        displacementUm = displacementUm,
+        bearingTempC = bearingTempC,
+        overallZone = VibrationZone.fromKey(overallZone),
+        notes = notes,
+        createdAt = createdAt,
+    )
+
+    private fun InsulationTestEntity.toModel() = InsulationTestRecord(
+        id = id,
+        equipmentTag = equipmentTag,
+        equipmentName = equipmentName,
+        testDate = testDate,
+        testVoltage = testVoltage,
+        temperatureC = temperatureC,
+        testerName = testerName,
+        ue = InsulationReading(ueValue, ResistanceUnit.fromSymbol(ueUnit), ueDar),
+        ve = InsulationReading(veValue, ResistanceUnit.fromSymbol(veUnit), veDar),
+        we = InsulationReading(weValue, ResistanceUnit.fromSymbol(weUnit), weDar),
+        uv = InsulationReading(uvValue, ResistanceUnit.fromSymbol(uvUnit), uvDar),
+        vw = InsulationReading(vwValue, ResistanceUnit.fromSymbol(vwUnit), vwDar),
+        wu = InsulationReading(wuValue, ResistanceUnit.fromSymbol(wuUnit), wuDar),
+        contU1U2 = contU1U2,
+        contV1V2 = contV1V2,
+        contW1W2 = contW1W2,
+        contStatus = contStatus,
+        notes = notes,
+        createdAt = createdAt,
+    )
+
+    private fun ScheduledTaskEntity.toModel() = ScheduledTask(
+        id = id,
+        scheduledDate = scheduledDate,
+        taskType = ScheduledTaskType.fromKey(taskType),
+        equipmentTag = equipmentTag,
+        equipmentName = equipmentName,
+        title = title,
+        notes = notes,
+        isCompleted = isCompleted == 1,
+        reminderEnabled = reminderEnabled == 1,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
     )
 }

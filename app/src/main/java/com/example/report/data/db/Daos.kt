@@ -122,6 +122,12 @@ interface AttendanceDao {
     @Query("SELECT * FROM attendance WHERE employee_code = :code AND (:fromDate IS NULL OR attendance_date >= :fromDate) AND (:toDate IS NULL OR attendance_date <= :toDate) ORDER BY attendance_date DESC")
     suspend fun getForEmployee(code: String, fromDate: String?, toDate: String?): List<AttendanceEntity>
 
+    @Query("SELECT * FROM attendance WHERE attendance_date = :date ORDER BY employee_code ASC")
+    suspend fun getForDate(date: String): List<AttendanceEntity>
+
+    @Query("SELECT * FROM attendance WHERE attendance_date >= :fromDate AND attendance_date <= :toDate ORDER BY employee_code ASC, attendance_date ASC")
+    suspend fun getInRange(fromDate: String, toDate: String): List<AttendanceEntity>
+
     @Query("SELECT * FROM attendance ORDER BY id ASC")
     suspend fun getAll(): List<AttendanceEntity>
 
@@ -181,4 +187,55 @@ interface WorkCategoryDao {
 
     @Query("UPDATE work_categories SET is_active = 0, updated_at = :updatedAt WHERE id = :id")
     suspend fun deactivate(id: Long, updatedAt: String)
+}
+
+@Dao
+interface VibrationDao {
+    @Query("SELECT * FROM vibration_records ORDER BY recorded_at DESC, id DESC LIMIT 200")
+    suspend fun getAll(): List<VibrationRecordEntity>
+
+    @Query("SELECT * FROM vibration_records WHERE LOWER(equipment_tag) = LOWER(:tag) ORDER BY recorded_at DESC, id DESC")
+    suspend fun getByTag(tag: String): List<VibrationRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: VibrationRecordEntity): Long
+
+    @Query("DELETE FROM vibration_records WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface InsulationTestDao {
+    @Query("SELECT * FROM insulation_tests ORDER BY test_date DESC, id DESC LIMIT 200")
+    suspend fun getAll(): List<InsulationTestEntity>
+
+    @Query("SELECT * FROM insulation_tests WHERE LOWER(equipment_tag) = LOWER(:tag) ORDER BY test_date DESC, id DESC")
+    suspend fun getByTag(tag: String): List<InsulationTestEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: InsulationTestEntity): Long
+
+    @Query("DELETE FROM insulation_tests WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface ScheduledTaskDao {
+    @Query("SELECT * FROM maintenance_schedule ORDER BY scheduled_date ASC, is_completed ASC, id DESC")
+    suspend fun getAll(): List<ScheduledTaskEntity>
+
+    @Query("SELECT * FROM maintenance_schedule WHERE scheduled_date = :date ORDER BY is_completed ASC, id DESC")
+    suspend fun getByDate(date: String): List<ScheduledTaskEntity>
+
+    @Query("SELECT * FROM maintenance_schedule WHERE is_completed = 0 AND reminder_enabled = 1 ORDER BY scheduled_date ASC")
+    suspend fun getPendingWithReminders(): List<ScheduledTaskEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ScheduledTaskEntity): Long
+
+    @Query("UPDATE maintenance_schedule SET is_completed = :completed, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setCompleted(id: Long, completed: Int, updatedAt: String)
+
+    @Query("DELETE FROM maintenance_schedule WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
