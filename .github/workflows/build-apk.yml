@@ -56,7 +56,7 @@ jobs:
           cd "$PROJECT_DIR"
           ./gradlew assembleDebug --no-daemon --warning-mode=none -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" 2>&1 | tee gradle-build.log || {
             echo "=== ROOT ERROR ==="
-            grep -E "FAILURE:|Execution failed for task|^\* What went wrong:|^\* Where:" -A 8 gradle-build.log | head -n 45
+            grep -E "^e: |error:|Unresolved reference|FAILURE:|Execution failed for task|^\* What went wrong:" gradle-build.log | tail -n 35
             exit 1
           }
 
