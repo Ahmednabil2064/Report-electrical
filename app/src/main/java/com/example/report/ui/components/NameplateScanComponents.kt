@@ -333,13 +333,14 @@ fun NameplateScanBanner(
                     }
 
                     is NameplateScanState.Error -> {
+                        val errorUri: Uri? = state.previewUri
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (state.previewUri != null) {
-                                    NameplateThumbnail(uri = state.previewUri)
+                                if (errorUri != null) {
+                                    NameplateThumbnail(uri = errorUri)
                                 } else {
                                     Icon(
                                         Icons.Outlined.ErrorOutline,
@@ -366,9 +367,9 @@ fun NameplateScanBanner(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (state.previewUri != null) {
+                                if (errorUri != null) {
                                     Button(
-                                        onClick = { onRetry(state.previewUri) },
+                                        onClick = { onRetry(errorUri) },
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp)
@@ -394,35 +395,4 @@ fun NameplateScanBanner(
                                         contentDescription = null,
                                         tint = AppColors.ErrorText,
                                         modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Retake", fontSize = 12.sp, color = AppColors.ErrorText, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NameplateThumbnail(uri: Uri) {
-    Box(
-        modifier = Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White),
-        contentAlignment = Alignment.Center,
-    ) {
-        AsyncImage(
-            model = uri,
-            contentDescription = "Captured motor nameplate preview",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(54.dp)
-                .clip(RoundedCornerShape(10.dp)),
-        )
-    }
-}
+                                   
