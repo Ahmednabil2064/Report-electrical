@@ -20,28 +20,40 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Restore or generate debug.keystore
+      - name: Locate project root and prepare keystore
         run: |
+          if [ -f "Report-electrical/Report-electrical/gradlew" ]; then
+            PROJECT_DIR="Report-electrical/Report-electrical"
+          elif [ -f "Report-electrical/gradlew" ]; then
+            PROJECT_DIR="Report-electrical"
+          else
+            PROJECT_DIR="."
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          chmod +x "$PROJECT_DIR/gradlew"
           mkdir -p "$HOME/.android"
-          if [ -f debug.keystore ]; then
+
+          if [ -f "$PROJECT_DIR/debug.keystore" ]; then
+            cp "$PROJECT_DIR/debug.keystore" "$HOME/.android/debug.keystore"
+          elif [ -f debug.keystore ]; then
             cp debug.keystore "$HOME/.android/debug.keystore"
+            cp debug.keystore "$PROJECT_DIR/debug.keystore"
           elif [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-            cp debug.keystore "$HOME/.android/debug.keystore"
+            base64 -d debug.keystore.base64 > "$PROJECT_DIR/debug.keystore"
+            cp "$PROJECT_DIR/debug.keystore" "$HOME/.android/debug.keystore"
           else
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            cp "$HOME/.android/debug.keystore" debug.keystore
+            cp "$HOME/.android/debug.keystore" "$PROJECT_DIR/debug.keystore"
           fi
 
       - name: Build Debug APK
         run: |
           set -o pipefail
+          cd "$PROJECT_DIR"
           ./gradlew assembleDebug --no-daemon --warning-mode=none -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" 2>&1 | tee gradle-build.log || {
             echo "=== ROOT ERROR ==="
             grep -E "FAILURE:|Execution failed for task|^\* What went wrong:|^\* Where:" -A 8 gradle-build.log | head -n 45
@@ -53,4 +65,4 @@ jobs:
         if: always()
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
