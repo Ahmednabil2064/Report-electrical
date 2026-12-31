@@ -3,6 +3,7 @@ package com.example.report.ui.screens
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,13 +28,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import android.content.Intent
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,17 +81,28 @@ import com.example.report.data.model.Employee
 import com.example.report.data.model.EquipmentItem
 import com.example.report.data.model.WorkCategory
 import com.example.report.data.repository.MaintenanceRepository
+import com.example.report.data.service.AUTO_BACKUP_FILE_NAME
+import com.example.report.data.service.BACKUP_DIR_NAME
 import com.example.report.data.service.ExcelImportService
+import com.example.report.data.service.LocalBackupManager
+import com.example.report.data.service.LocalBackupStatus
+import com.example.report.data.service.NameplateScanState
+import com.example.report.data.service.NameplateScannerService
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.FeedbackHelper
+import com.example.report.ui.components.NameplateScanBanner
+import com.example.report.ui.components.NameplateSourceDialog
 import com.example.report.ui.components.PdfActionsSheet
 import com.example.report.ui.components.TagChip
 import com.example.report.ui.components.TopBarExportActions
+import com.example.report.ui.components.createTempNameplatePhotoUri
 import com.example.report.ui.components.errorShake
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.MonoFontFamily
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -97,11 +115,15 @@ fun MasterDataScreen(
     refreshToken: Int,
     repository: MaintenanceRepository,
     pdfService: PdfService,
+    backupManager: LocalBackupManager? = null,
     onMasterDataUpdated: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val localBackup = remember(backupManager, context) { backupManager ?: LocalBackupManager(context.applicationContext) }
+    var backupStatus by remember { mutableStateOf(localBackup.getStatus()) }
+    var backupBusy by remember { mutableStateOf(false) }
 
     var selectedSubTab by remember { mutableIntStateOf(0) }
     var empQuery by remember { mutableStateOf("") }
@@ -116,9 +138,80 @@ fun MasterDataScreen(
     var catDialogState by remember { mutableStateOf<Pair<Boolean, WorkCategory?>>(false to null) }
     var pdfSheetFile by remember { mutableStateOf<Pair<File, String>?>(null) }
 
+    val nameplateScanner = remember(context) { NameplateScannerService(context.applicationContext) }
+    var showNameplateSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var nameplateScanState by remember { mutableStateOf<NameplateScanState>(NameplateScanState.Idle) }
+    var nameplateScanJob by remember { mutableStateOf<Job?>(null) }
+
+    fun resetNameplateScan() {
+        nameplateScanJob?.cancel()
+        nameplateScanJob = null
+        nameplateScanState = NameplateScanState.Idle
+    }
+
+    fun startNameplateScan(uri: Uri) {
+        if (!eqDialogState.first) {
+            eqDialogState = true to null
+        }
+        nameplateScanJob?.cancel()
+        nameplateScanState = NameplateScanState.Scanning(uri)
+        nameplateScanJob = scope.launch {
+            try {
+                val extracted = nameplateScanner.scanNameplate(uri)
+                nameplateScanState = NameplateScanState.Success(uri, extracted)
+                FeedbackHelper.playSuccessChime()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
+                nameplateScanState = NameplateScanState.Error(
+                    previewUri = uri,
+                    message = e.localizedMessage ?: "Failed to analyze the motor nameplate photo.",
+                )
+            }
+        }
+    }
+
+    val takeNameplatePhotoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { saved ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (saved && uri != null) {
+            startNameplateScan(uri)
+        }
+    }
+
+    val pickNameplatePhotoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            startNameplateScan(uri)
+        }
+    }
+
+    fun launchNameplateCamera() {
+        try {
+            val uri = createTempNameplatePhotoUri(context)
+            pendingCameraUri = uri
+            takeNameplatePhotoLauncher.launch(uri)
+        } catch (e: Exception) {
+            FeedbackHelper.playErrorSoundAndHaptic(context)
+            scope.launch { snackbarHostState.showSnackbar("Camera unavailable: ${e.message}") }
+        }
+    }
+
+    fun launchNameplateGallery() {
+        pickNameplatePhotoLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
     suspend fun loadMeta() {
         totalReports = repository.getTotalReportsCount()
         categories = repository.getWorkCategories()
+        backupStatus = localBackup.getStatus()
     }
 
     LaunchedEffect(refreshToken) { loadMeta() }
@@ -182,6 +275,7 @@ fun MasterDataScreen(
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            backupBusy = true
             try {
                 val raw = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -189,10 +283,110 @@ fun MasterDataScreen(
                 val res = repository.restoreBackupJson(raw)
                 onMasterDataUpdated()
                 loadMeta()
-                snackbarHostState.showSnackbar("Restored ${res.reports} reports, ${res.employees} staff, ${res.equipment} tags.")
+                FeedbackHelper.playSuccessChime()
+                snackbarHostState.showSnackbar(
+                    "Restored ${res.reports} reports, ${res.employees} staff, ${res.equipment} tags, ${res.vibrations} vibration logs.",
+                )
             } catch (e: Exception) {
                 FeedbackHelper.playErrorSoundAndHaptic(context)
                 snackbarHostState.showSnackbar("Invalid backup file: ${e.message}")
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    val chooseBackupFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(treeUri, flags)
+        }
+        localBackup.setCustomFolderUri(treeUri)
+        scope.launch {
+            backupBusy = true
+            try {
+                val json = repository.exportBackupJson()
+                val res = localBackup.writeBackupToDevice(json)
+                backupStatus = localBackup.getStatus()
+                if (res.success) {
+                    FeedbackHelper.playSuccessChime()
+                    snackbarHostState.showSnackbar("Backup folder saved: ${res.location}")
+                } else {
+                    FeedbackHelper.playErrorSoundAndHaptic(context)
+                    snackbarHostState.showSnackbar("Backup failed: ${res.error}")
+                }
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    val saveBackupAsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            backupBusy = true
+            try {
+                val json = repository.exportBackupJson()
+                val res = localBackup.writeBackupToUri(uri, json)
+                backupStatus = localBackup.getStatus()
+                if (res.success) {
+                    FeedbackHelper.playSuccessChime()
+                    snackbarHostState.showSnackbar("Saved backup (${res.sizeBytes / 1024} KB).")
+                } else {
+                    FeedbackHelper.playErrorSoundAndHaptic(context)
+                    snackbarHostState.showSnackbar("Save failed: ${res.error}")
+                }
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    fun runBackupNow() {
+        scope.launch {
+            backupBusy = true
+            try {
+                val json = repository.exportBackupJson()
+                val res = localBackup.writeBackupToDevice(json)
+                backupStatus = localBackup.getStatus()
+                if (res.success) {
+                    FeedbackHelper.playSuccessChime()
+                    snackbarHostState.showSnackbar("Backup saved to ${res.location}")
+                } else {
+                    FeedbackHelper.playErrorSoundAndHaptic(context)
+                    snackbarHostState.showSnackbar("Backup failed: ${res.error}")
+                }
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    fun restoreLatestDeviceBackup() {
+        scope.launch {
+            backupBusy = true
+            try {
+                val raw = localBackup.tryReadLatestDeviceBackup()
+                if (raw.isNullOrBlank()) {
+                    FeedbackHelper.playWarningChime(context)
+                    snackbarHostState.showSnackbar("No auto-backup found in Downloads/$BACKUP_DIR_NAME. Pick a JSON file instead.")
+                } else {
+                    val res = repository.restoreBackupJson(raw)
+                    onMasterDataUpdated()
+                    loadMeta()
+                    FeedbackHelper.playSuccessChime()
+                    snackbarHostState.showSnackbar(
+                        "Restored ${res.reports} reports, ${res.employees} staff, ${res.equipment} tags, ${res.vibrations} vibration logs.",
+                    )
+                }
+            } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
+                snackbarHostState.showSnackbar("Restore failed: ${e.message}")
+            } finally {
+                backupBusy = false
             }
         }
     }
@@ -214,9 +408,10 @@ fun MasterDataScreen(
     }
 
     val subTabs = listOf(
-        "Staff (${employees.size})",
-        "Tags (${equipmentList.size})",
-        "Types (${categories.size})",
+        "Staff",
+        "Tags",
+        "Types",
+        "Backup",
     )
 
     Scaffold(
@@ -463,18 +658,32 @@ fun MasterDataScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, AppColors.Border),
                                 ) {
-                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Import Excel/CSV", fontSize = 12.5.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(17.dp), tint = AppColors.Primary)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Excel/CSV", fontSize = 12.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { showNameplateSourceDialog = true },
+                                    modifier = Modifier.height(48.dp).testTag("scan_nameplate_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, AppColors.Accent.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = AppColors.AccentSoft.copy(alpha = 0.65f)),
+                                ) {
+                                    Icon(Icons.Outlined.CameraAlt, contentDescription = "Scan motor nameplate", modifier = Modifier.size(18.dp), tint = AppColors.Accent)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Scan", fontSize = 12.sp, color = AppColors.WarningText, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                                 Button(
-                                    onClick = { eqDialogState = true to null },
+                                    onClick = {
+                                        resetNameplateScan()
+                                        eqDialogState = true to null
+                                    },
                                     modifier = Modifier.height(48.dp).testTag("add_equipment_button"),
                                     shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Add Tag", fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                             }
                             OutlinedTextField(
@@ -535,7 +744,7 @@ fun MasterDataScreen(
                                                 Icon(Icons.Outlined.MoreVert, contentDescription = "Equipment options", tint = AppColors.TextMuted)
                                             }
                                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
-                                                DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; eqDialogState = true to eq })
+                                                DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; resetNameplateScan(); eqDialogState = true to eq })
                                                 DropdownMenuItem(text = { Text("Delete", color = AppColors.ErrorText) }, onClick = {
                                                     itemMenu = false
                                                     scope.launch {
@@ -658,6 +867,30 @@ fun MasterDataScreen(
                             }
                         }
                     }
+
+                    3 -> {
+                        LocalBackupTab(
+                            status = backupStatus,
+                            busy = backupBusy,
+                            totalReports = totalReports,
+                            staffCount = employees.size,
+                            equipmentCount = equipmentList.size,
+                            onToggleAuto = { enabled ->
+                                localBackup.setAutoEnabled(enabled)
+                                backupStatus = localBackup.getStatus()
+                                if (enabled) runBackupNow()
+                            },
+                            onBackupNow = { runBackupNow() },
+                            onChooseFolder = { chooseBackupFolderLauncher.launch(null) },
+                            onSaveAs = {
+                                val stamp = MaintenanceRepository.todayKey()
+                                saveBackupAsLauncher.launch("REPORT_Backup_$stamp.json")
+                            },
+                            onRestoreLatest = { restoreLatestDeviceBackup() },
+                            onPickRestoreFile = { restoreBackupLauncher.launch(arrayOf("application/json", "text/*")) },
+                            onShareBackup = { exportBackup() },
+                        )
+                    }
                 }
             }
         }
@@ -734,27 +967,77 @@ fun MasterDataScreen(
         )
     }
 
+    if (showNameplateSourceDialog) {
+        NameplateSourceDialog(
+            onTakePhoto = {
+                showNameplateSourceDialog = false
+                launchNameplateCamera()
+            },
+            onPickGallery = {
+                showNameplateSourceDialog = false
+                launchNameplateGallery()
+            },
+            onDismiss = { showNameplateSourceDialog = false },
+        )
+    }
+
     if (eqDialogState.first) {
         val existing = eqDialogState.second
         var tag by remember(existing) { mutableStateOf(existing?.tag.orEmpty()) }
         var desc by remember(existing) { mutableStateOf(existing?.description.orEmpty()) }
+        var type by remember(existing) { mutableStateOf(existing?.type.orEmpty()) }
         var kw by remember(existing) { mutableStateOf(existing?.kw.orEmpty()) }
         var volt by remember(existing) { mutableStateOf(existing?.voltage.orEmpty()) }
+        var amps by remember(existing) { mutableStateOf(existing?.amps.orEmpty()) }
         var rpm by remember(existing) { mutableStateOf(existing?.rpm.orEmpty()) }
         var make by remember(existing) { mutableStateOf(existing?.make.orEmpty()) }
         var de by remember(existing) { mutableStateOf(existing?.bearingDe.orEmpty()) }
         var nde by remember(existing) { mutableStateOf(existing?.bearingNde.orEmpty()) }
+        var greaseType by remember(existing) { mutableStateOf(existing?.greaseType.orEmpty()) }
         var frame by remember(existing) { mutableStateOf(existing?.frame.orEmpty()) }
         var serialNumber by remember(existing) { mutableStateOf(existing?.serialNumber.orEmpty()) }
         var sapCode by remember(existing) { mutableStateOf(existing?.sapCode.orEmpty()) }
+        var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
         var tagError by remember(existing) { mutableStateOf(false) }
         var shakeKey by remember(existing) { mutableIntStateOf(0) }
+
+        LaunchedEffect(nameplateScanState) {
+            val success = nameplateScanState as? NameplateScanState.Success ?: return@LaunchedEffect
+            val d = success.data
+            if (existing == null && d.tag.isNotBlank()) {
+                tag = d.tag
+                tagError = false
+            }
+            if (d.description.isNotBlank()) desc = d.description
+            if (d.make.isNotBlank()) make = d.make
+            if (d.type.isNotBlank()) type = d.type
+            if (d.serialNumber.isNotBlank()) serialNumber = d.serialNumber
+            if (d.frame.isNotBlank()) frame = d.frame
+            if (d.kw.isNotBlank()) kw = d.kw
+            if (d.voltage.isNotBlank()) volt = d.voltage
+            if (d.amps.isNotBlank()) amps = d.amps
+            if (d.rpm.isNotBlank()) rpm = d.rpm
+            if (d.bearingDe.isNotBlank()) de = d.bearingDe
+            if (d.bearingNde.isNotBlank()) nde = d.bearingNde
+            if (d.greaseType.isNotBlank()) greaseType = d.greaseType
+            if (d.notes.isNotBlank()) notes = d.notes
+        }
+
         AlertDialog(
-            onDismissRequest = { eqDialogState = false to null },
+            onDismissRequest = {
+                resetNameplateScan()
+                eqDialogState = false to null
+            },
             modifier = Modifier.errorShake(shakeKey),
             title = { Text(if (existing == null) "Add Equipment Tag" else "Edit Equipment", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NameplateScanBanner(
+                        scanState = nameplateScanState,
+                        onTakePhoto = { launchNameplateCamera() },
+                        onPickGallery = { launchNameplateGallery() },
+                        onRetry = { uri -> startNameplateScan(uri) },
+                    )
                     OutlinedTextField(
                         value = tag,
                         onValueChange = {
@@ -766,9 +1049,17 @@ fun MasterDataScreen(
                         isError = tagError,
                         supportingText = if (tagError) {{ Text("Tag No. is required", color = AppColors.ErrorText) }} else null,
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("eq_tag_input"),
                         shape = RoundedCornerShape(10.dp),
                     )
-                    OutlinedTextField(desc, { desc = it }, label = { Text("Equipment Name *") }, singleLine = true, shape = RoundedCornerShape(10.dp))
+                    OutlinedTextField(
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text("Equipment Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("eq_desc_input"),
+                        shape = RoundedCornerShape(10.dp),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = serialNumber,
@@ -788,12 +1079,16 @@ fun MasterDataScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(make, { make = it }, label = { Text("Make") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
+                        OutlinedTextField(type, { type = it }, label = { Text("Type / Model") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(kw, { kw = it }, label = { Text("Power kW") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                         OutlinedTextField(volt, { volt = it }, label = { Text("Voltage V") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(amps, { amps = it }, label = { Text("Current A") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                         OutlinedTextField(rpm, { rpm = it }, label = { Text("RPM") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
-                        OutlinedTextField(make, { make = it }, label = { Text("Make") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
                     OutlinedTextField(
                         value = frame,
@@ -807,6 +1102,22 @@ fun MasterDataScreen(
                         OutlinedTextField(de, { de = it }, label = { Text("DE Bearing") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                         OutlinedTextField(nde, { nde = it }, label = { Text("NDE Bearing") }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                     }
+                    OutlinedTextField(
+                        value = greaseType,
+                        onValueChange = { greaseType = it },
+                        label = { Text("Grease Type") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes / Other Ratings") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 3,
+                        shape = RoundedCornerShape(10.dp),
+                    )
                 }
             },
             confirmButton = {
@@ -823,25 +1134,39 @@ fun MasterDataScreen(
                                 (existing ?: EquipmentItem(tag = tag.trim())).copy(
                                     tag = tag.trim(),
                                     description = desc.trim(),
+                                    type = type.trim(),
                                     kw = kw.trim(),
                                     voltage = volt.trim(),
+                                    amps = amps.trim(),
                                     rpm = rpm.trim(),
                                     make = make.trim(),
                                     frame = frame.trim(),
                                     bearingDe = de.trim(),
                                     bearingNde = nde.trim(),
+                                    greaseType = greaseType.trim(),
                                     serialNumber = serialNumber.trim(),
                                     sapCode = sapCode.trim(),
+                                    notes = notes.trim(),
                                 ),
                             )
                             onMasterDataUpdated()
+                            FeedbackHelper.playSuccessChime()
                         }
+                        resetNameplateScan()
                         eqDialogState = false to null
                     },
+                    modifier = Modifier.testTag("eq_save_button"),
                     shape = RoundedCornerShape(10.dp),
                 ) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { eqDialogState = false to null }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        resetNameplateScan()
+                        eqDialogState = false to null
+                    },
+                ) { Text("Cancel") }
+            },
         )
     }
 
@@ -918,3 +1243,281 @@ fun MasterDataScreen(
         )
     }
 }
+
+@Composable
+private fun LocalBackupTab(
+    status: LocalBackupStatus,
+    busy: Boolean,
+    totalReports: Int,
+    staffCount: Int,
+    equipmentCount: Int,
+    onToggleAuto: (Boolean) -> Unit,
+    onBackupNow: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onSaveAs: () -> Unit,
+    onRestoreLatest: () -> Unit,
+    onPickRestoreFile: () -> Unit,
+    onShareBackup: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Persistent status banner
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = AppColors.Surface,
+            border = BorderStroke(1.dp, AppColors.Border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AppColors.SuccessBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Backup,
+                            contentDescription = "Local backup",
+                            tint = AppColors.SuccessText,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Device-Local Database Backup",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = AppColors.PrimaryDeep,
+                        )
+                        Text(
+                            text = "Survives accidental uninstall (Downloads/$BACKUP_DIR_NAME)",
+                            fontSize = 11.5.sp,
+                            color = AppColors.TextMuted,
+                        )
+                    }
+                }
+
+                // Live summary strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AppColors.SurfaceMuted)
+                        .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BackupStatPill("Reports", "$totalReports")
+                    BackupStatPill("Staff", "$staffCount")
+                    BackupStatPill("Tags", "$equipmentCount")
+                    BackupStatPill(
+                        "Backup",
+                        if (status.lastSizeBytes > 0) "${(status.lastSizeBytes / 1024).coerceAtLeast(1)} KB" else "None",
+                    )
+                }
+
+                // Last backup info
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = if (status.lastBackupAt.isNotBlank()) {
+                            "Last backup: ${status.lastBackupAt}"
+                        } else {
+                            "No local backup created yet — tap Backup Now below."
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (status.lastBackupAt.isNotBlank()) AppColors.SuccessText else AppColors.WarningText,
+                    )
+                    Text(
+                        text = "Location: ${status.lastLocation.ifBlank { "Downloads/$BACKUP_DIR_NAME/$AUTO_BACKUP_FILE_NAME" }}",
+                        fontFamily = MonoFontFamily,
+                        fontSize = 10.sp,
+                        color = AppColors.TextMuted,
+                    )
+                    if (status.lastError.isNotBlank()) {
+                        Text(
+                            text = "Last error: ${status.lastError}",
+                            fontSize = 11.sp,
+                            color = AppColors.ErrorText,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AppColors.PrimarySoft.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-Backup on Changes",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.PrimaryDeep,
+                        )
+                        Text(
+                            text = "Automatically updates local backup after edits",
+                            fontSize = 10.5.sp,
+                            color = AppColors.TextMuted,
+                        )
+                    }
+                    Switch(
+                        checked = status.autoEnabled,
+                        onCheckedChange = onToggleAuto,
+                        modifier = Modifier.testTag("auto_backup_switch"),
+                    )
+                }
+            }
+        }
+
+        // Backup actions
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = AppColors.Surface,
+            border = BorderStroke(1.dp, AppColors.Border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Save Backup • حفظ نسخة احتياطية",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.PrimaryDeep,
+                )
+                Button(
+                    onClick = onBackupNow,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("backup_now_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary),
+                ) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (busy) "Working..." else "Backup Now to Device", fontWeight = FontWeight.Bold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onChooseFolder,
+                        enabled = !busy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("choose_backup_folder_button"),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Folder", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onSaveAs,
+                        enabled = !busy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("save_backup_as_button"),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Save As", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onShareBackup,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share Backup JSON File", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Restore actions
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = AppColors.Surface,
+            border = BorderStroke(1.dp, AppColors.Border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Restore Database • استعادة قاعدة البيانات",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.PrimaryDeep,
+                )
+                Text(
+                    text = "If the app is ever uninstalled or reinstalled, tap below to restore all reports, employees, equipment tags, vibration logs, insulation tests, lubrication schedules, attendance, and PM reminders.",
+                    fontSize = 11.5.sp,
+                    color = AppColors.TextSecondary,
+                    lineHeight = 16.sp,
+                )
+                Button(
+                    onClick = onRestoreLatest,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("restore_latest_backup_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent),
+                ) {
+                    Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Restore Latest Auto-Backup", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onPickRestoreFile,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pick_backup_file_button"),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Pick Backup JSON File…", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupStatPill(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontFamily = MonoFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryDeep)
+        Text(label, fontSize = 10.sp, color = AppColors.TextMuted)
+    }
+}
+

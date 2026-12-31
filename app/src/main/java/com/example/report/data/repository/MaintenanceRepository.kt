@@ -18,6 +18,7 @@ import com.example.report.data.model.AttendanceRecord
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EmployeeEvaluation
 import com.example.report.data.model.EquipmentItem
+import com.example.report.data.model.EquipmentRef
 import com.example.report.data.model.InsulationReading
 import com.example.report.data.model.InsulationTestRecord
 import com.example.report.data.model.IsoMachineGroup
@@ -166,6 +167,7 @@ class MaintenanceRepository(
         return rows.map { r ->
             val attachments = decodeStringList(r.attachments)
             val spareParts = decodeStringList(r.spareParts)
+            val extraEquipment = decodeEquipmentList(r.additionalEquipment)
             MaintenanceReport(
                 id = r.id,
                 reportDate = r.reportDate,
@@ -175,6 +177,8 @@ class MaintenanceRepository(
                 workType = WorkType.fromKey(r.workType),
                 workDetails = r.workDetails,
                 motorSerialNumber = r.motorSerialNumber,
+                additionalEquipment = extraEquipment,
+                notes = r.notes,
                 attachments = attachments,
                 spareParts = spareParts,
                 safetyCompliance = r.safetyCompliance,
@@ -189,6 +193,12 @@ class MaintenanceRepository(
 
     private fun decodeStringList(raw: String): List<String> = try {
         json.decodeFromString<List<String>>(raw)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun decodeEquipmentList(raw: String): List<EquipmentRef> = try {
+        json.decodeFromString<List<EquipmentRef>>(raw)
     } catch (_: Exception) {
         emptyList()
     }
@@ -244,6 +254,12 @@ class MaintenanceRepository(
                         workType = report.workType.key,
                         workDetails = report.workDetails.trim(),
                         motorSerialNumber = report.motorSerialNumber.trim(),
+                        additionalEquipment = json.encodeToString(
+                            report.additionalEquipment.filter { it.tag.isNotBlank() }.map {
+                                EquipmentRef(it.tag.trim(), it.name.trim(), it.serialNumber.trim())
+                            },
+                        ),
+                        notes = report.notes.trim(),
                         attachments = json.encodeToString(report.attachments),
                         spareParts = json.encodeToString(report.spareParts.take(MAX_SPARE_PARTS)),
                         safetyCompliance = report.safetyCompliance.coerceIn(0, 100),
@@ -270,6 +286,12 @@ class MaintenanceRepository(
                         workType = report.workType.key,
                         workDetails = report.workDetails.trim(),
                         motorSerialNumber = report.motorSerialNumber.trim(),
+                        additionalEquipment = json.encodeToString(
+                            report.additionalEquipment.filter { it.tag.isNotBlank() }.map {
+                                EquipmentRef(it.tag.trim(), it.name.trim(), it.serialNumber.trim())
+                            },
+                        ),
+                        notes = report.notes.trim(),
                         attachments = json.encodeToString(report.attachments),
                         spareParts = json.encodeToString(report.spareParts.take(MAX_SPARE_PARTS)),
                         safetyCompliance = report.safetyCompliance.coerceIn(0, 100),
@@ -588,10 +610,22 @@ class MaintenanceRepository(
                 recordedAt = record.recordedAt.ifBlank { now },
                 machineGroup = record.machineGroup.key,
                 foundation = if (record.isFlexibleFoundation) "FLEXIBLE" else "RIGID",
-                velocityMms = record.velocityDeMms,
-                velocityNdeMms = record.velocityNdeMms,
-                accelerationG = record.accelerationDeG,
-                accelerationNdeG = record.accelerationNdeG,
+                velocityMms = record.maxVelocityDe,
+                velocityNdeMms = record.maxVelocityNde,
+                accelerationG = record.maxAccelDe,
+                accelerationNdeG = record.maxAccelNde,
+                velDeV = record.velocityDeV,
+                velDeH = record.velocityDeH,
+                velDeA = record.velocityDeA,
+                velNdeV = record.velocityNdeV,
+                velNdeH = record.velocityNdeH,
+                velNdeA = record.velocityNdeA,
+                accDeV = record.accelDeV,
+                accDeH = record.accelDeH,
+                accDeA = record.accelDeA,
+                accNdeV = record.accelNdeV,
+                accNdeH = record.accelNdeH,
+                accNdeA = record.accelNdeA,
                 displacementUm = record.displacementUm,
                 bearingTempC = record.bearingTempC.trim(),
                 overallZone = record.overallZone.key,
@@ -754,10 +788,13 @@ class MaintenanceRepository(
         val attendance = db.attendanceDao().getAll()
         val categories = db.workCategoryDao().getAll()
         val lubrication = db.lubricationDao().getAll()
+        val vibrations = db.vibrationDao().getAll()
+        val insulations = db.insulationTestDao().getAll()
+        val schedules = db.scheduledTaskDao().getAll()
 
         val root = buildJsonObject {
             put("app", "CementMaintLog")
-            put("version", 1)
+            put("version", 4)
             put("exported_at", nowIso())
             put("equipment", buildJsonArray {
                 equipment.forEach { e ->
@@ -787,6 +824,8 @@ class MaintenanceRepository(
                         put("equipment_tag", r.equipmentTag); put("equipment_name", r.equipmentName)
                         put("work_type", r.workType); put("work_details", r.workDetails)
                         put("motor_serial_number", r.motorSerialNumber)
+                        put("additional_equipment", r.additionalEquipment)
+                        put("notes", r.notes)
                         put("attachments", r.attachments); put("spare_parts", r.spareParts)
                         put("safety_compliance", r.safetyCompliance)
                         put("instruction_compliance", r.instructionCompliance)
@@ -840,6 +879,57 @@ class MaintenanceRepository(
                         put("bearing_front", l.bearingFront); put("bearing_rear", l.bearingRear)
                         put("interval_hours", l.intervalHours); put("last_grease_at", l.lastGreaseAt)
                         put("updated_at", l.updatedAt)
+                        put("total_quantity_grams", l.totalQuantityGrams)
+                        put("dose_quantity_grams", l.doseQuantityGrams)
+                        put("total_doses", l.totalDoses); put("completed_doses", l.completedDoses)
+                        put("dose_interval_hours", l.doseIntervalHours)
+                        put("first_dose_at", l.firstDoseAt); put("second_dose_at", l.secondDoseAt)
+                        put("next_dose_at", l.nextDoseAt); put("dose_history", l.doseHistory)
+                    })
+                }
+            })
+            put("vibration_records", buildJsonArray {
+                vibrations.forEach { v ->
+                    add(buildJsonObject {
+                        put("equipment_tag", v.equipmentTag); put("equipment_name", v.equipmentName)
+                        put("recorded_date", v.recordedDate); put("recorded_at", v.recordedAt)
+                        put("machine_group", v.machineGroup); put("foundation", v.foundation)
+                        put("velocity_mms", v.velocityMms); put("velocity_nde_mms", v.velocityNdeMms)
+                        put("acceleration_g", v.accelerationG); put("acceleration_nde_g", v.accelerationNdeG)
+                        put("vel_de_v", v.velDeV); put("vel_de_h", v.velDeH); put("vel_de_a", v.velDeA)
+                        put("vel_nde_v", v.velNdeV); put("vel_nde_h", v.velNdeH); put("vel_nde_a", v.velNdeA)
+                        put("acc_de_v", v.accDeV); put("acc_de_h", v.accDeH); put("acc_de_a", v.accDeA)
+                        put("acc_nde_v", v.accNdeV); put("acc_nde_h", v.accNdeH); put("acc_nde_a", v.accNdeA)
+                        put("displacement_um", v.displacementUm); put("bearing_temp_c", v.bearingTempC)
+                        put("overall_zone", v.overallZone); put("notes", v.notes); put("created_at", v.createdAt)
+                    })
+                }
+            })
+            put("insulation_tests", buildJsonArray {
+                insulations.forEach { t ->
+                    add(buildJsonObject {
+                        put("equipment_tag", t.equipmentTag); put("equipment_name", t.equipmentName)
+                        put("test_date", t.testDate); put("test_voltage", t.testVoltage)
+                        put("temperature_c", t.temperatureC); put("tester_name", t.testerName)
+                        put("ue_value", t.ueValue); put("ue_unit", t.ueUnit); put("ue_dar", t.ueDar)
+                        put("ve_value", t.veValue); put("ve_unit", t.veUnit); put("ve_dar", t.veDar)
+                        put("we_value", t.weValue); put("we_unit", t.weUnit); put("we_dar", t.weDar)
+                        put("uv_value", t.uvValue); put("uv_unit", t.uvUnit); put("uv_dar", t.uvDar)
+                        put("vw_value", t.vwValue); put("vw_unit", t.vwUnit); put("vw_dar", t.vwDar)
+                        put("wu_value", t.wuValue); put("wu_unit", t.wuUnit); put("wu_dar", t.wuDar)
+                        put("cont_u1_u2", t.contU1U2); put("cont_v1_v2", t.contV1V2); put("cont_w1_w2", t.contW1W2)
+                        put("cont_status", t.contStatus); put("notes", t.notes); put("created_at", t.createdAt)
+                    })
+                }
+            })
+            put("maintenance_schedule", buildJsonArray {
+                schedules.forEach { s ->
+                    add(buildJsonObject {
+                        put("scheduled_date", s.scheduledDate); put("task_type", s.taskType)
+                        put("equipment_tag", s.equipmentTag); put("equipment_name", s.equipmentName)
+                        put("title", s.title); put("notes", s.notes)
+                        put("is_completed", s.isCompleted); put("reminder_enabled", s.reminderEnabled)
+                        put("created_at", s.createdAt); put("updated_at", s.updatedAt)
                     })
                 }
             })
@@ -848,13 +938,23 @@ class MaintenanceRepository(
         pretty.encodeToString(JsonObject.serializer(), root)
     }
 
-    data class RestoreResult(val equipment: Int, val employees: Int, val reports: Int)
+    data class RestoreResult(
+        val equipment: Int,
+        val employees: Int,
+        val reports: Int,
+        val vibrations: Int = 0,
+        val insulations: Int = 0,
+        val schedules: Int = 0,
+    )
 
     suspend fun restoreBackupJson(rawJson: String): RestoreResult = withContext(Dispatchers.IO) {
         val root = json.parseToJsonElement(rawJson).jsonObject
         var eqCount = 0
         var empCount = 0
         var repCount = 0
+        var vibCount = 0
+        var insCount = 0
+        var schCount = 0
 
         fun JsonObject.str(vararg keys: String): String {
             for (k in keys) {
@@ -864,6 +964,9 @@ class MaintenanceRepository(
             }
             return ""
         }
+
+        fun JsonObject.dbl(key: String): Double =
+            this[key]?.jsonPrimitive?.doubleOrNull ?: 0.0
 
         db.withTransaction {
             val eqArray = root["equipment"] as? JsonArray
@@ -931,6 +1034,8 @@ class MaintenanceRepository(
                             workType = o.str("work_type"),
                             workDetails = o.str("work_details"),
                             motorSerialNumber = o.str("motor_serial_number"),
+                            additionalEquipment = o.str("additional_equipment").ifBlank { "[]" },
+                            notes = o.str("notes"),
                             attachments = o.str("attachments").ifBlank { "[]" },
                             spareParts = o.str("spare_parts").ifBlank { "[]" },
                             safetyCompliance = o["safety_compliance"]?.jsonPrimitive?.intOrNull ?: 100,
@@ -995,9 +1100,18 @@ class MaintenanceRepository(
                         equipmentName = o.str("equipment_name"),
                         bearingFront = o.str("bearing_front"),
                         bearingRear = o.str("bearing_rear"),
-                        intervalHours = o["interval_hours"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        intervalHours = o.dbl("interval_hours"),
                         lastGreaseAt = o.str("last_grease_at"),
                         updatedAt = o.str("updated_at").ifBlank { nowIso() },
+                        totalQuantityGrams = o.dbl("total_quantity_grams"),
+                        doseQuantityGrams = o.dbl("dose_quantity_grams"),
+                        totalDoses = (o["total_doses"]?.jsonPrimitive?.intOrNull ?: 1).coerceAtLeast(1),
+                        completedDoses = o["completed_doses"]?.jsonPrimitive?.intOrNull ?: 0,
+                        doseIntervalHours = o.dbl("dose_interval_hours"),
+                        firstDoseAt = o.str("first_dose_at"),
+                        secondDoseAt = o.str("second_dose_at"),
+                        nextDoseAt = o.str("next_dose_at"),
+                        doseHistory = o.str("dose_history").ifBlank { "[]" },
                     ),
                 )
             }
@@ -1013,8 +1127,100 @@ class MaintenanceRepository(
                     ),
                 )
             }
+
+            val vibArray = root["vibration_records"] as? JsonArray
+            if (vibArray != null && vibArray.isNotEmpty()) {
+                db.vibrationDao().deleteAll()
+                vibArray.forEach { el ->
+                    val o = el.jsonObject
+                    db.vibrationDao().insert(
+                        VibrationRecordEntity(
+                            equipmentTag = o.str("equipment_tag"),
+                            equipmentName = o.str("equipment_name"),
+                            recordedDate = o.str("recorded_date"),
+                            recordedAt = o.str("recorded_at").ifBlank { nowIso() },
+                            machineGroup = o.str("machine_group").ifBlank { "GROUP_2" },
+                            foundation = o.str("foundation").ifBlank { "RIGID" },
+                            velocityMms = o.dbl("velocity_mms"),
+                            velocityNdeMms = o.dbl("velocity_nde_mms"),
+                            accelerationG = o.dbl("acceleration_g"),
+                            accelerationNdeG = o.dbl("acceleration_nde_g"),
+                            velDeV = o.dbl("vel_de_v"),
+                            velDeH = o.dbl("vel_de_h"),
+                            velDeA = o.dbl("vel_de_a"),
+                            velNdeV = o.dbl("vel_nde_v"),
+                            velNdeH = o.dbl("vel_nde_h"),
+                            velNdeA = o.dbl("vel_nde_a"),
+                            accDeV = o.dbl("acc_de_v"),
+                            accDeH = o.dbl("acc_de_h"),
+                            accDeA = o.dbl("acc_de_a"),
+                            accNdeV = o.dbl("acc_nde_v"),
+                            accNdeH = o.dbl("acc_nde_h"),
+                            accNdeA = o.dbl("acc_nde_a"),
+                            displacementUm = o.dbl("displacement_um"),
+                            bearingTempC = o.str("bearing_temp_c"),
+                            overallZone = o.str("overall_zone").ifBlank { "NORMAL" },
+                            notes = o.str("notes"),
+                            createdAt = o.str("created_at").ifBlank { nowIso() },
+                        ),
+                    )
+                    vibCount++
+                }
+            }
+
+            val insArray = root["insulation_tests"] as? JsonArray
+            if (insArray != null && insArray.isNotEmpty()) {
+                db.insulationTestDao().deleteAll()
+                insArray.forEach { el ->
+                    val o = el.jsonObject
+                    db.insulationTestDao().insert(
+                        InsulationTestEntity(
+                            equipmentTag = o.str("equipment_tag"),
+                            equipmentName = o.str("equipment_name"),
+                            testDate = o.str("test_date"),
+                            testVoltage = o.str("test_voltage").ifBlank { "1000V" },
+                            temperatureC = o.str("temperature_c"),
+                            testerName = o.str("tester_name"),
+                            ueValue = o.str("ue_value"), ueUnit = o.str("ue_unit").ifBlank { "MΩ" }, ueDar = o.str("ue_dar"),
+                            veValue = o.str("ve_value"), veUnit = o.str("ve_unit").ifBlank { "MΩ" }, veDar = o.str("ve_dar"),
+                            weValue = o.str("we_value"), weUnit = o.str("we_unit").ifBlank { "MΩ" }, weDar = o.str("we_dar"),
+                            uvValue = o.str("uv_value"), uvUnit = o.str("uv_unit").ifBlank { "MΩ" }, uvDar = o.str("uv_dar"),
+                            vwValue = o.str("vw_value"), vwUnit = o.str("vw_unit").ifBlank { "MΩ" }, vwDar = o.str("vw_dar"),
+                            wuValue = o.str("wu_value"), wuUnit = o.str("wu_unit").ifBlank { "MΩ" }, wuDar = o.str("wu_dar"),
+                            contU1U2 = o.str("cont_u1_u2"), contV1V2 = o.str("cont_v1_v2"), contW1W2 = o.str("cont_w1_w2"),
+                            contStatus = o.str("cont_status").ifBlank { "PASS" },
+                            notes = o.str("notes"),
+                            createdAt = o.str("created_at").ifBlank { nowIso() },
+                        ),
+                    )
+                    insCount++
+                }
+            }
+
+            val schArray = root["maintenance_schedule"] as? JsonArray
+            if (schArray != null && schArray.isNotEmpty()) {
+                db.scheduledTaskDao().deleteAll()
+                schArray.forEach { el ->
+                    val o = el.jsonObject
+                    db.scheduledTaskDao().upsert(
+                        ScheduledTaskEntity(
+                            scheduledDate = o.str("scheduled_date"),
+                            taskType = o.str("task_type").ifBlank { "PM" },
+                            equipmentTag = o.str("equipment_tag"),
+                            equipmentName = o.str("equipment_name"),
+                            title = o.str("title"),
+                            notes = o.str("notes"),
+                            isCompleted = o["is_completed"]?.jsonPrimitive?.intOrNull ?: 0,
+                            reminderEnabled = o["reminder_enabled"]?.jsonPrimitive?.intOrNull ?: 1,
+                            createdAt = o.str("created_at").ifBlank { nowIso() },
+                            updatedAt = o.str("updated_at").ifBlank { nowIso() },
+                        ),
+                    )
+                    schCount++
+                }
+            }
         }
-        RestoreResult(eqCount, empCount, repCount)
+        RestoreResult(eqCount, empCount, repCount, vibCount, insCount, schCount)
     }
 
     // ---------- Mappers ----------
@@ -1093,6 +1299,18 @@ class MaintenanceRepository(
         velocityNdeMms = velocityNdeMms,
         accelerationDeG = accelerationG,
         accelerationNdeG = accelerationNdeG,
+        velocityDeV = velDeV,
+        velocityDeH = velDeH,
+        velocityDeA = velDeA,
+        velocityNdeV = velNdeV,
+        velocityNdeH = velNdeH,
+        velocityNdeA = velNdeA,
+        accelDeV = accDeV,
+        accelDeH = accDeH,
+        accelDeA = accDeA,
+        accelNdeV = accNdeV,
+        accelNdeH = accNdeH,
+        accelNdeA = accNdeA,
         displacementUm = displacementUm,
         bearingTempC = bearingTempC,
         overallZone = VibrationZone.fromKey(overallZone),

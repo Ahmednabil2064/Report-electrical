@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InsulationTestEntity::class,
         ScheduledTaskEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -151,6 +151,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reports ADD COLUMN additional_equipment TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE reports ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN vel_de_v REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN vel_de_h REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN vel_de_a REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN vel_nde_v REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN vel_nde_h REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN vel_nde_a REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN acc_de_v REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN acc_de_h REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN acc_de_a REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN acc_nde_v REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN acc_nde_h REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE vibration_records ADD COLUMN acc_nde_a REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -158,7 +177,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cement_maint_v1.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

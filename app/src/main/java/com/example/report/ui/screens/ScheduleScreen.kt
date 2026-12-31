@@ -260,21 +260,6 @@ fun ScheduleScreen(
         label = "radar_alpha",
     )
 
-    val firstDayOfWeek = remember(viewYear, viewMonth) {
-        Calendar.getInstance().apply {
-            set(Calendar.YEAR, viewYear)
-            set(Calendar.MONTH, viewMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }.get(Calendar.DAY_OF_WEEK) - 1
-    }
-    val daysInMonth = remember(viewYear, viewMonth) {
-        Calendar.getInstance().apply {
-            set(Calendar.YEAR, viewYear)
-            set(Calendar.MONTH, viewMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }.getActualMaximum(Calendar.DAY_OF_MONTH)
-    }
-
     Scaffold(
         containerColor = AppColors.Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -572,10 +557,19 @@ fun ScheduleScreen(
                             }
 
                             AnimatedContent(
-                                targetState = "$viewYear-$viewMonth",
+                                targetState = viewYear to viewMonth,
                                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
                                 label = "calendar_month",
-                            ) { _ ->
+                            ) { (ymYear, ymMonth) ->
+                                val monthCal = remember(ymYear, ymMonth) {
+                                    Calendar.getInstance().apply {
+                                        set(Calendar.YEAR, ymYear)
+                                        set(Calendar.MONTH, ymMonth)
+                                        set(Calendar.DAY_OF_MONTH, 1)
+                                    }
+                                }
+                                val firstDayOfWeek = monthCal.get(Calendar.DAY_OF_WEEK) - 1
+                                val daysInMonth = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
                                 val totalCells = firstDayOfWeek + daysInMonth
                                 val weeks = (totalCells + 6) / 7
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -590,7 +584,7 @@ fun ScheduleScreen(
                                                 if (dayNum < 1 || dayNum > daysInMonth) {
                                                     Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                                                 } else {
-                                                    val dKey = formatDateKey(viewYear, viewMonth, dayNum)
+                                                    val dKey = formatDateKey(ymYear, ymMonth, dayNum)
                                                     val dayTasks = tasksByDate[dKey].orEmpty()
                                                     val hasOpen = dayTasks.any { !it.isCompleted }
                                                     val hasPm = dayTasks.any { !it.isCompleted && it.taskType == ScheduledTaskType.PREVENTIVE }

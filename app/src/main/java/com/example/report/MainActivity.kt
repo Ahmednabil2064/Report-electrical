@@ -113,7 +113,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.example.report.data.service.MaintenanceAlarmScheduler
+import com.example.report.data.service.configureAppCheck
 import com.example.report.ui.MainViewModel
+import com.example.report.ui.components.ElectricalTransitionOverlay
 import com.example.report.ui.components.interactivePress
 import com.example.report.ui.screens.AttendanceScreen
 import com.example.report.ui.screens.DailyReportsScreen
@@ -156,6 +158,7 @@ private val MORE_PHONE_TABS = ALL_TABS.drop(4)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
@@ -164,7 +167,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             ReportTheme {
                 val vm: MainViewModel = viewModel(
-                    factory = MainViewModel.factory(app.container.repository, app.container.pdfService),
+                    factory = MainViewModel.factory(
+                        app.container.repository,
+                        app.container.pdfService,
+                        app.container.backupManager,
+                    ),
                 )
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 var showSplashMinTime by remember { mutableStateOf(true) }
@@ -560,6 +567,7 @@ private fun HomeShell(vm: MainViewModel) {
                                 equipmentList = state.equipment,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
+                                onDataChanged = { vm.notifyReportsChanged() },
                             )
                             2 -> InsulationTestScreen(
                                 equipmentList = state.equipment,
@@ -603,10 +611,12 @@ private fun HomeShell(vm: MainViewModel) {
                                 refreshToken = state.refreshToken,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
+                                backupManager = vm.backupManager,
                                 onMasterDataUpdated = { vm.refreshMasterData() },
                             )
                         }
                     }
+                    ElectricalTransitionOverlay(triggerKey = state.selectedTab)
                 }
 
                 // Slim subtle credit line integrated cleanly above navigation
