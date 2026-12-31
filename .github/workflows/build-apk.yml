@@ -1,4 +1,4 @@
-name: Build Flutter APK
+name: Build Android APK
 
 on:
   push:
@@ -23,46 +23,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find Flutter project directory
-        id: find-project
-        run: |
-          PUBSPEC_PATH=$(find . -maxdepth 6 -not -path '*/.*' -name "pubspec.yaml" | head -n 1)
-          if [ -z "$PUBSPEC_PATH" ]; then
-            echo "Error: Could not find pubspec.yaml anywhere in the repository!"
-            echo "--- Repository contents (up to depth 3) ---"
-            find . -maxdepth 3 -not -path '*/.*'
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$PUBSPEC_PATH")
-          echo "Found Flutter project at: $PROJECT_DIR"
-          echo "dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
-
       - name: Set up Java (JDK 17)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          cache: true
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
 
-      - name: Check Flutter version
-        run: flutter --version
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Install dependencies
-        working-directory: ${{ steps.find-project.outputs.dir }}
-        run: flutter pub get
-
-      - name: Build APK (Release)
-        working-directory: ${{ steps.find-project.outputs.dir }}
-        run: flutter build apk --release --no-tree-shake-icons
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
-          path: ${{ steps.find-project.outputs.dir }}/build/app/outputs/flutter-apk/app-release.apk
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
