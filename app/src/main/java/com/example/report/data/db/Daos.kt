@@ -54,10 +54,10 @@ interface ReportDao {
     @Query("SELECT * FROM reports WHERE report_date = :date ORDER BY daily_seq ASC, id ASC")
     suspend fun getByDate(date: String): List<ReportEntity>
 
-    @Query("SELECT * FROM reports WHERE LOWER(equipment_tag) = LOWER(:tag) OR LOWER(additional_equipment) LIKE '%' || LOWER(:tag) || '%' ORDER BY report_date DESC, daily_seq DESC, id DESC")
+    @Query("SELECT * FROM reports WHERE LOWER(equipment_tag) = LOWER(:tag) ORDER BY report_date DESC, daily_seq DESC, id DESC")
     suspend fun getByEquipmentTag(tag: String): List<ReportEntity>
 
-    @Query("SELECT * FROM reports WHERE (LOWER(equipment_tag) = LOWER(:tag) OR LOWER(additional_equipment) LIKE '%' || LOWER(:tag) || '%') AND work_type = :workType ORDER BY report_date DESC, daily_seq DESC, id DESC")
+    @Query("SELECT * FROM reports WHERE LOWER(equipment_tag) = LOWER(:tag) AND work_type = :workType ORDER BY report_date DESC, daily_seq DESC, id DESC")
     suspend fun getByEquipmentTagAndWorkType(tag: String, workType: String): List<ReportEntity>
 
     @Query("""
@@ -202,9 +202,6 @@ interface VibrationDao {
 
     @Query("DELETE FROM vibration_records WHERE id = :id")
     suspend fun deleteById(id: Long)
-
-    @Query("DELETE FROM vibration_records")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -220,9 +217,6 @@ interface InsulationTestDao {
 
     @Query("DELETE FROM insulation_tests WHERE id = :id")
     suspend fun deleteById(id: Long)
-
-    @Query("DELETE FROM insulation_tests")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -244,7 +238,4 @@ interface ScheduledTaskDao {
 
     @Query("DELETE FROM maintenance_schedule WHERE id = :id")
     suspend fun deleteById(id: Long)
-
-    @Query("DELETE FROM maintenance_schedule")
-    suspend fun deleteAll()
 }

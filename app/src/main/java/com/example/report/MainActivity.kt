@@ -114,7 +114,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.example.report.data.service.MaintenanceAlarmScheduler
 import com.example.report.ui.MainViewModel
-import com.example.report.ui.components.ElectricalTransitionOverlay
 import com.example.report.ui.components.interactivePress
 import com.example.report.ui.screens.AttendanceScreen
 import com.example.report.ui.screens.DailyReportsScreen
@@ -165,11 +164,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ReportTheme {
                 val vm: MainViewModel = viewModel(
-                    factory = MainViewModel.factory(
-                        app.container.repository,
-                        app.container.pdfService,
-                        app.container.backupManager,
-                    ),
+                    factory = MainViewModel.factory(app.container.repository, app.container.pdfService),
                 )
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 var showSplashMinTime by remember { mutableStateOf(true) }
@@ -565,7 +560,6 @@ private fun HomeShell(vm: MainViewModel) {
                                 equipmentList = state.equipment,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
-                                onDataChanged = { vm.notifyReportsChanged() },
                             )
                             2 -> InsulationTestScreen(
                                 equipmentList = state.equipment,
@@ -609,12 +603,10 @@ private fun HomeShell(vm: MainViewModel) {
                                 refreshToken = state.refreshToken,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
-                                backupManager = vm.backupManager,
                                 onMasterDataUpdated = { vm.refreshMasterData() },
                             )
                         }
                     }
-                    ElectricalTransitionOverlay(triggerKey = state.selectedTab)
                 }
 
                 // Slim subtle credit line integrated cleanly above navigation

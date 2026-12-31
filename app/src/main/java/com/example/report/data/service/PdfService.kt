@@ -224,19 +224,12 @@ class PdfService(private val context: Context) {
             (contentW - 34f).toInt(),
         )
         val hasSerial = r.motorSerialNumber.isNotBlank()
-        val hasExtraEq = r.additionalEquipment.isNotEmpty()
-        val hasNotes = r.notes.isNotBlank()
-        val notesLayout = if (hasNotes) {
-            staticLayout(r.notes, textPaint(8.2f, colorText), (contentW - 34f).toInt())
-        } else null
         val hasSpare = r.spareParts.isNotEmpty()
         val hasAttach = r.attachments.isNotEmpty()
         val techLines = ((r.technicians.size + 1) / 2).coerceAtLeast(1)
 
-        var estH = 30f + detailsLayout.height + 44f + techLines * 24f
+        var estH = 30f + detailsLayout.height + 52f + techLines * 18f
         if (hasSerial) estH += 14f
-        if (hasExtraEq) estH += 14f + r.additionalEquipment.size * 11f
-        if (notesLayout != null) estH += notesLayout.height + 24f
         if (hasSpare) estH += 22f
         if (hasAttach) estH += 16f + r.attachments.size * 10f
 
@@ -277,21 +270,6 @@ class PdfService(private val context: Context) {
             curY += 13f
         }
 
-        if (hasExtraEq) {
-            pb.canvas.drawText("ADDITIONAL EQUIPMENT (${r.additionalEquipment.size}):", cardLeft + 10f, curY + 7f, textPaint(7.1f, colorPrimary, bold = true))
-            curY += 11f
-            r.additionalEquipment.forEach { ref ->
-                val parts = buildString {
-                    append("• ").append(ref.tag)
-                    if (ref.name.isNotBlank()) append(" — ").append(ref.name)
-                    if (ref.serialNumber.isNotBlank()) append(" (S/N: ").append(ref.serialNumber).append(")")
-                }
-                pb.canvas.drawText(ellipsize(parts, textPaint(7.5f, colorText, bold = true), contentW - 24f), cardLeft + 14f, curY + 7f, textPaint(7.5f, colorText, bold = true))
-                curY += 11f
-            }
-            curY += 3f
-        }
-
         val detailBoxH = detailsLayout.height + 12f
         pb.canvas.drawRoundRect(RectF(cardLeft + 10f, curY, cardRight - 10f, curY + detailBoxH), 4f, 4f, fillPaint(Color.WHITE))
         pb.canvas.drawRoundRect(RectF(cardLeft + 10f, curY, cardRight - 10f, curY + detailBoxH), 4f, 4f, strokePaint(Color.parseColor("#E2E8F0"), 0.6f))
@@ -300,19 +278,6 @@ class PdfService(private val context: Context) {
         detailsLayout.draw(pb.canvas)
         pb.canvas.restore()
         curY += detailBoxH + 8f
-
-        if (notesLayout != null) {
-            pb.canvas.drawText("NOTES • ملاحظات:", cardLeft + 10f, curY + 6f, textPaint(7.1f, colorAccent, bold = true))
-            curY += 10f
-            val notesBoxH = notesLayout.height + 10f
-            pb.canvas.drawRoundRect(RectF(cardLeft + 10f, curY, cardRight - 10f, curY + notesBoxH), 4f, 4f, fillPaint(Color.parseColor("#FFFBEB")))
-            pb.canvas.drawRoundRect(RectF(cardLeft + 10f, curY, cardRight - 10f, curY + notesBoxH), 4f, 4f, strokePaint(Color.parseColor("#F59E0B"), 0.6f))
-            pb.canvas.save()
-            pb.canvas.translate(cardLeft + 17f, curY + 5f)
-            notesLayout.draw(pb.canvas)
-            pb.canvas.restore()
-            curY += notesBoxH + 8f
-        }
 
         if (hasSpare) {
             val sp = r.spareParts.mapIndexed { i, v -> "${i + 1}. $v" }.joinToString("  •  ")
@@ -324,6 +289,10 @@ class PdfService(private val context: Context) {
             curY += spLayout.height + 6f
         }
 
+        val comp = "Compliance: Safety ${r.safetyCompliance}%  |  Supervisor instructions ${r.instructionCompliance}%  |  Housekeeping ${r.housekeepingCompliance}%"
+        pb.canvas.drawText(comp, cardLeft + 10f, curY + 7f, textPaint(7.3f, colorPrimary, bold = true))
+        curY += 13f
+
         if (hasAttach) {
             pb.canvas.drawText("ATTACHMENTS (${r.attachments.size}):", cardLeft + 10f, curY + 7f, textPaint(7.2f, colorMuted, bold = true))
             curY += 11f
@@ -334,7 +303,7 @@ class PdfService(private val context: Context) {
             curY += 3f
         }
 
-        pb.canvas.drawText("ASSIGNED TEAM — القائمين على العمل (${r.technicians.size}):", cardLeft + 10f, curY + 7f, textPaint(7.4f, colorPrimary, bold = true))
+        pb.canvas.drawText("SIGNED BY MAINTENANCE STAFF (${r.technicians.size}):", cardLeft + 10f, curY + 7f, textPaint(7.2f, colorMuted, bold = true))
         curY += 12f
 
         if (r.technicians.isEmpty()) {
@@ -346,25 +315,11 @@ class PdfService(private val context: Context) {
                 val col = idx % 2
                 val x = cardLeft + 10f + col * (colW + 6f)
                 val boxY = curY
-                val rowH = 21f
-                pb.canvas.drawRoundRect(RectF(x, boxY, x + colW, boxY + rowH), 3.5f, 3.5f, fillPaint(Color.parseColor("#F8FAFC")))
-                pb.canvas.drawRoundRect(RectF(x, boxY, x + colW, boxY + rowH), 3.5f, 3.5f, strokePaint(colorBorder, 0.5f))
-                val primaryLine = "${idx + 1}. ${t.name} [${t.codeNo}]"
-                pb.canvas.drawText(
-                    ellipsize(primaryLine, textPaint(7.4f, colorText, bold = true), colW - 10f),
-                    x + 5f,
-                    boxY + 9.5f,
-                    textPaint(7.4f, colorText, bold = true),
-                )
-                if (t.jobTitle.isNotBlank()) {
-                    pb.canvas.drawText(
-                        ellipsize(t.jobTitle, textPaint(6.4f, colorMuted), colW - 10f),
-                        x + 12f,
-                        boxY + 17.5f,
-                        textPaint(6.4f, colorMuted),
-                    )
-                }
-                if (col == 1 || idx == r.technicians.lastIndex) curY += rowH + 3.5f
+                val label = "[${t.codeNo}] ${t.name} | S:${t.safetyCompliance}% I:${t.instructionCompliance}% H:${t.housekeepingCompliance}%"
+                pb.canvas.drawRoundRect(RectF(x, boxY, x + colW, boxY + 15f), 3f, 3f, fillPaint(Color.parseColor("#F8FAFC")))
+                pb.canvas.drawRoundRect(RectF(x, boxY, x + colW, boxY + 15f), 3f, 3f, strokePaint(colorBorder, 0.5f))
+                pb.canvas.drawText(ellipsize(label, textPaint(7f, colorText), colW - 8f), x + 4f, boxY + 10.5f, textPaint(7f, colorText))
+                if (col == 1 || idx == r.technicians.lastIndex) curY += 18f
             }
         }
 
@@ -900,7 +855,7 @@ class PdfService(private val context: Context) {
                 val notesLayout = if (rec.notes.isNotBlank()) {
                     staticLayout("Notes: ${rec.notes}", textPaint(8f, colorText), (contentW - 28f).toInt())
                 } else null
-                val cardH = 126f + (notesLayout?.height?.plus(8f) ?: 0f)
+                val cardH = 88f + (notesLayout?.height?.plus(8f) ?: 0f)
                 pb.ensureSpace(cardH + 8f)
                 val startY = pb.y
 
@@ -929,69 +884,46 @@ class PdfService(private val context: Context) {
                 val metaLine = "${rec.machineGroup.titleEn} • ${if (rec.isFlexibleFoundation) "Flexible" else "Rigid"} • ${rec.recordedAt}"
                 pb.canvas.drawText(metaLine, margin + 12f, startY + 32f, textPaint(7.2f, colorMuted))
 
-                // Row 1: Tri-axial Velocity (DE & NDE: V / H / A) and Acceleration (DE & NDE: V / H / A)
+                // Readings strip
+                val cellY = startY + 40f
+                val cellH = 34f
                 val gap = 6f
-                val cellY1 = startY + 40f
-                val cellH1 = 36f
-                val halfW = (contentW - 24f - gap) / 2f
-
-                val velDeCol = rec.machineGroup.evaluateVelocity(rec.maxVelocityDe, rec.isFlexibleFoundation).colorHex.toInt()
-                val velNdeCol = rec.machineGroup.evaluateVelocity(rec.maxVelocityNde, rec.isFlexibleFoundation).colorHex.toInt()
-                val accDeCol = VibrationThresholds.evaluateAccelerationG(rec.maxAccelDe).colorHex.toInt()
-                val accNdeCol = VibrationThresholds.evaluateAccelerationG(rec.maxAccelNde).colorHex.toInt()
-
-                val velValText = if (rec.hasTriAxialVelocity) {
-                    "DE V:${fmtPdfNum(rec.velocityDeV)} H:${fmtPdfNum(rec.velocityDeH)} A:${fmtPdfNum(rec.velocityDeA)}  |  NDE V:${fmtPdfNum(rec.velocityNdeV)} H:${fmtPdfNum(rec.velocityNdeH)} A:${fmtPdfNum(rec.velocityNdeA)}"
-                } else {
-                    "DE ${fmtPdfNum(rec.velocityDeMms)} / NDE ${fmtPdfNum(rec.velocityNdeMms)} mm/s"
-                }
-                val accValText = if (rec.hasTriAxialAccel) {
-                    "DE V:${fmtPdfNum(rec.accelDeV)} H:${fmtPdfNum(rec.accelDeH)} A:${fmtPdfNum(rec.accelDeA)}  |  NDE V:${fmtPdfNum(rec.accelNdeV)} H:${fmtPdfNum(rec.accelNdeH)} A:${fmtPdfNum(rec.accelNdeA)}"
-                } else {
-                    "DE ${fmtPdfNum(rec.accelerationDeG)} / NDE ${fmtPdfNum(rec.accelerationNdeG)} g"
-                }
-
-                val velWorstCol = if (rec.maxVelocityDe >= rec.maxVelocityNde) velDeCol else velNdeCol
-                val accWorstCol = if (rec.maxAccelDe >= rec.maxAccelNde) accDeCol else accNdeCol
-
-                val row1 = listOf(
-                    Triple("VELOCITY (mm/s RMS) — DE / NDE (V / H / A)", velValText, velWorstCol),
-                    Triple("ACCEL. (g RMS) — DE / NDE (V / H / A)", accValText, accWorstCol),
-                )
-                row1.forEachIndexed { i, (lbl, valStr, col) ->
-                    val cx = margin + 12f + i * (halfW + gap)
-                    pb.canvas.drawRoundRect(RectF(cx, cellY1, cx + halfW, cellY1 + cellH1), 4f, 4f, fillPaint(colorSlate))
-                    pb.canvas.drawRoundRect(RectF(cx, cellY1, cx + halfW, cellY1 + cellH1), 4f, 4f, strokePaint(col, 0.8f))
-                    pb.canvas.drawText(lbl, cx + 6f, cellY1 + 12f, textPaint(6.0f, colorMuted, bold = true))
-                    pb.canvas.drawText(ellipsize(valStr, textPaint(6.8f, col, bold = true), halfW - 10f), cx + 6f, cellY1 + 26f, textPaint(6.8f, col, bold = true))
-                }
-
-                // Row 2: Displacement & Bearing Temp
-                val cellY2 = cellY1 + cellH1 + 6f
-                val cellH2 = 30f
-                val row2 = listOf(
+                val cellW = (contentW - 24f - gap * 3f) / 4f
+                val maxV = maxOf(rec.velocityDeMms, rec.velocityNdeMms)
+                val maxA = maxOf(rec.accelerationDeG, rec.accelerationNdeG)
+                val items = listOf(
                     Triple(
-                        "OVERALL DISPLACEMENT (µm p-p)",
+                        "VELOCITY (mm/s)",
+                        "DE ${fmtPdfNum(rec.velocityDeMms)} / NDE ${fmtPdfNum(rec.velocityNdeMms)}",
+                        rec.machineGroup.evaluateVelocity(maxV, rec.isFlexibleFoundation).colorHex.toInt(),
+                    ),
+                    Triple(
+                        "ACCEL. (g RMS)",
+                        "DE ${fmtPdfNum(rec.accelerationDeG)} / NDE ${fmtPdfNum(rec.accelerationNdeG)}",
+                        VibrationThresholds.evaluateAccelerationG(maxA).colorHex.toInt(),
+                    ),
+                    Triple(
+                        "DISPLACEMENT (µm)",
                         "${fmtPdfNum(rec.displacementUm)} µm p-p",
                         VibrationThresholds.evaluateDisplacement(rec.displacementUm).colorHex.toInt(),
                     ),
                     Triple(
-                        "BEARING TEMPERATURE",
+                        "BEARING TEMP",
                         rec.bearingTempC.takeIf { it.isNotBlank() }?.let { "$it °C" } ?: "-",
                         colorPrimary,
                     ),
                 )
-                row2.forEachIndexed { i, (lbl, valStr, col) ->
-                    val cx = margin + 12f + i * (halfW + gap)
-                    pb.canvas.drawRoundRect(RectF(cx, cellY2, cx + halfW, cellY2 + cellH2), 4f, 4f, fillPaint(colorSlate))
-                    pb.canvas.drawRoundRect(RectF(cx, cellY2, cx + halfW, cellY2 + cellH2), 4f, 4f, strokePaint(col, 0.8f))
-                    pb.canvas.drawText(lbl, cx + 6f, cellY2 + 11f, textPaint(6.0f, colorMuted, bold = true))
-                    pb.canvas.drawText(ellipsize(valStr, textPaint(7.6f, col, bold = true), halfW - 10f), cx + 6f, cellY2 + 23f, textPaint(7.6f, col, bold = true))
+                items.forEachIndexed { i, (lbl, valStr, col) ->
+                    val cx = margin + 12f + i * (cellW + gap)
+                    pb.canvas.drawRoundRect(RectF(cx, cellY, cx + cellW, cellY + cellH), 4f, 4f, fillPaint(colorSlate))
+                    pb.canvas.drawRoundRect(RectF(cx, cellY, cx + cellW, cellY + cellH), 4f, 4f, strokePaint(col, 0.8f))
+                    pb.canvas.drawText(lbl, cx + 6f, cellY + 12f, textPaint(6.2f, colorMuted, bold = true))
+                    pb.canvas.drawText(ellipsize(valStr, textPaint(7.6f, col, bold = true), cellW - 10f), cx + 6f, cellY + 25f, textPaint(7.6f, col, bold = true))
                 }
 
                 if (notesLayout != null) {
                     pb.canvas.save()
-                    pb.canvas.translate(margin + 12f, cellY2 + cellH2 + 8f)
+                    pb.canvas.translate(margin + 12f, cellY + cellH + 8f)
                     notesLayout.draw(pb.canvas)
                     pb.canvas.restore()
                 }

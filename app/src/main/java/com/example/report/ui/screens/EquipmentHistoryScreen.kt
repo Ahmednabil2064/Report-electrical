@@ -631,17 +631,6 @@ private fun EquipmentTimelineRow(
                         color = AppColors.TextMuted,
                     )
                 }
-                if (report.additionalEquipment.isNotEmpty()) {
-                    Spacer(Modifier.height(5.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        report.additionalEquipment.forEach { ref ->
-                            TagChip(text = if (ref.name.isNotBlank()) "${ref.tag} (${ref.name})" else ref.tag, color = AppColors.InfoTeal)
-                        }
-                    }
-                }
                 Spacer(Modifier.height(8.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(report.workDetails)) {
                     Box(
@@ -653,22 +642,6 @@ private fun EquipmentTimelineRow(
                             .padding(10.dp),
                     ) {
                         Text(report.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
-                    }
-                }
-                if (report.notes.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(report.notes)) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(AppColors.AccentSoft.copy(alpha = 0.55f))
-                                .border(1.dp, AppColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
-                        ) {
-                            Text("Notes • ملاحظات", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = AppColors.WarningText)
-                            Text(report.notes, fontSize = 12.sp, color = AppColors.TextDark, lineHeight = 17.sp)
-                        }
                     }
                 }
                 if (report.spareParts.isNotEmpty() || report.attachments.isNotEmpty()) {
@@ -697,28 +670,29 @@ private fun EquipmentTimelineRow(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Assigned Team • القائمين على العمل (${report.technicians.size})",
+                    "Safety ${report.safetyCompliance}%  •  Instructions ${report.instructionCompliance}%  •  Housekeeping ${report.housekeepingCompliance}%",
+                    fontFamily = MonoFontFamily,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = AppColors.PrimaryDeep,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.PrimaryLight,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    report.technicians.forEachIndexed { idx, t ->
+                    report.technicians.forEach { t ->
                         Text(
-                            text = "${idx + 1}. ${t.name} [${t.codeNo}]",
+                            text = "[${t.codeNo}] ${t.name}",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = AppColors.TextDark,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(AppColors.PrimarySoft)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
                 }

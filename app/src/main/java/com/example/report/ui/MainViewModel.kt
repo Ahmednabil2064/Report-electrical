@@ -6,10 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EquipmentItem
 import com.example.report.data.repository.MaintenanceRepository
-import com.example.report.data.service.LocalBackupManager
 import com.example.report.data.service.PdfService
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,12 +25,10 @@ data class AppUiState(
 class MainViewModel(
     val repository: MaintenanceRepository,
     val pdfService: PdfService,
-    val backupManager: LocalBackupManager? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
-    private var autoBackupJob: Job? = null
 
     init {
         initialize()
@@ -74,26 +69,11 @@ class MainViewModel(
                     refreshToken = it.refreshToken + 1,
                 )
             }
-            scheduleAutoBackup()
         }
     }
 
     fun notifyReportsChanged() {
         _uiState.update { it.copy(refreshToken = it.refreshToken + 1) }
-        scheduleAutoBackup()
-    }
-
-    fun scheduleAutoBackup() {
-        val mgr = backupManager ?: return
-        if (!mgr.getStatus().autoEnabled) return
-        autoBackupJob?.cancel()
-        autoBackupJob = viewModelScope.launch {
-            delay(1500)
-            runCatching {
-                val json = repository.exportBackupJson()
-                mgr.writeBackupToDevice(json)
-            }
-        }
     }
 
     fun selectTab(index: Int) {
@@ -101,15 +81,11 @@ class MainViewModel(
     }
 
     companion object {
-        fun factory(
-            repository: MaintenanceRepository,
-            pdfService: PdfService,
-            backupManager: LocalBackupManager? = null,
-        ): ViewModelProvider.Factory =
+        fun factory(repository: MaintenanceRepository, pdfService: PdfService): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return MainViewModel(repository, pdfService, backupManager) as T
+                    return MainViewModel(repository, pdfService) as T
                 }
             }
     }
