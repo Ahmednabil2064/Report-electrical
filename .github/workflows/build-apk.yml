@@ -26,9 +26,11 @@ jobs:
       - name: Find Flutter project directory
         id: find-project
         run: |
-          PUBSPEC_PATH=$(find . -maxdepth 3 -name "pubspec.yaml" | head -n 1)
+          PUBSPEC_PATH=$(find . -maxdepth 6 -not -path '*/.*' -name "pubspec.yaml" | head -n 1)
           if [ -z "$PUBSPEC_PATH" ]; then
-            echo "Error: Could not find pubspec.yaml in the repository!"
+            echo "Error: Could not find pubspec.yaml anywhere in the repository!"
+            echo "--- Repository contents (up to depth 3) ---"
+            find . -maxdepth 3 -not -path '*/.*'
             exit 1
           fi
           PROJECT_DIR=$(dirname "$PUBSPEC_PATH")
