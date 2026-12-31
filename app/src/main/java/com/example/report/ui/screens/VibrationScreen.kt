@@ -112,10 +112,20 @@ fun VibrationScreen(
     var machineGroup by remember { mutableStateOf(IsoMachineGroup.GROUP_2) }
     var isFlexible by remember { mutableStateOf(false) }
 
-    var velDeText by remember { mutableStateOf("") }
-    var velNdeText by remember { mutableStateOf("") }
-    var accDeText by remember { mutableStateOf("") }
-    var accNdeText by remember { mutableStateOf("") }
+    var velDeVText by remember { mutableStateOf("") }
+    var velDeHText by remember { mutableStateOf("") }
+    var velDeAText by remember { mutableStateOf("") }
+    var velNdeVText by remember { mutableStateOf("") }
+    var velNdeHText by remember { mutableStateOf("") }
+    var velNdeAText by remember { mutableStateOf("") }
+
+    var accDeVText by remember { mutableStateOf("") }
+    var accDeHText by remember { mutableStateOf("") }
+    var accDeAText by remember { mutableStateOf("") }
+    var accNdeVText by remember { mutableStateOf("") }
+    var accNdeHText by remember { mutableStateOf("") }
+    var accNdeAText by remember { mutableStateOf("") }
+
     var dispText by remember { mutableStateOf("") }
     var tempText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
@@ -130,6 +140,8 @@ fun VibrationScreen(
 
     LaunchedEffect(Unit) { loadHistory() }
 
+    fun parseNum(s: String): Double? = s.trim().replace(",", ".").toDoubleOrNull()
+
     fun applyEquipment(eq: EquipmentItem) {
         selectedEquipment = eq
         tagInput = eq.tag
@@ -140,22 +152,47 @@ fun VibrationScreen(
         }
     }
 
-    // Live parsed values & ISO 20816-3 zone evaluations
-    val velDe = velDeText.trim().replace(",", ".").toDoubleOrNull()
-    val velNde = velNdeText.trim().replace(",", ".").toDoubleOrNull()
-    val accDe = accDeText.trim().replace(",", ".").toDoubleOrNull()
-    val accNde = accNdeText.trim().replace(",", ".").toDoubleOrNull()
-    val disp = dispText.trim().replace(",", ".").toDoubleOrNull()
+    // Live parsed tri-axial values & ISO 20816-3 zone evaluations
+    val velDeV = parseNum(velDeVText)
+    val velDeH = parseNum(velDeHText)
+    val velDeA = parseNum(velDeAText)
+    val velNdeV = parseNum(velNdeVText)
+    val velNdeH = parseNum(velNdeHText)
+    val velNdeA = parseNum(velNdeAText)
 
-    val maxVel = listOfNotNull(velDe, velNde).maxOrNull()
-    val maxAcc = listOfNotNull(accDe, accNde).maxOrNull()
+    val accDeV = parseNum(accDeVText)
+    val accDeH = parseNum(accDeHText)
+    val accDeA = parseNum(accDeAText)
+    val accNdeV = parseNum(accNdeVText)
+    val accNdeH = parseNum(accNdeHText)
+    val accNdeA = parseNum(accNdeAText)
+
+    val disp = parseNum(dispText)
+
+    val velDeVZone = velDeV?.let { machineGroup.evaluateVelocity(it, isFlexible) }
+    val velDeHZone = velDeH?.let { machineGroup.evaluateVelocity(it, isFlexible) }
+    val velDeAZone = velDeA?.let { machineGroup.evaluateVelocity(it, isFlexible) }
+    val velNdeVZone = velNdeV?.let { machineGroup.evaluateVelocity(it, isFlexible) }
+    val velNdeHZone = velNdeH?.let { machineGroup.evaluateVelocity(it, isFlexible) }
+    val velNdeAZone = velNdeA?.let { machineGroup.evaluateVelocity(it, isFlexible) }
+
+    val accDeVZone = accDeV?.let { VibrationThresholds.evaluateAccelerationG(it) }
+    val accDeHZone = accDeH?.let { VibrationThresholds.evaluateAccelerationG(it) }
+    val accDeAZone = accDeA?.let { VibrationThresholds.evaluateAccelerationG(it) }
+    val accNdeVZone = accNdeV?.let { VibrationThresholds.evaluateAccelerationG(it) }
+    val accNdeHZone = accNdeH?.let { VibrationThresholds.evaluateAccelerationG(it) }
+    val accNdeAZone = accNdeA?.let { VibrationThresholds.evaluateAccelerationG(it) }
+
+    val maxVelDe = listOfNotNull(velDeV, velDeH, velDeA).maxOrNull()
+    val maxVelNde = listOfNotNull(velNdeV, velNdeH, velNdeA).maxOrNull()
+    val maxVel = listOfNotNull(maxVelDe, maxVelNde).maxOrNull()
+
+    val maxAccDe = listOfNotNull(accDeV, accDeH, accDeA).maxOrNull()
+    val maxAccNde = listOfNotNull(accNdeV, accNdeH, accNdeA).maxOrNull()
+    val maxAcc = listOfNotNull(maxAccDe, maxAccNde).maxOrNull()
 
     val velZone = maxVel?.let { machineGroup.evaluateVelocity(it, isFlexible) }
-    val velDeZone = velDe?.let { machineGroup.evaluateVelocity(it, isFlexible) }
-    val velNdeZone = velNde?.let { machineGroup.evaluateVelocity(it, isFlexible) }
     val accZone = maxAcc?.let { VibrationThresholds.evaluateAccelerationG(it) }
-    val accDeZone = accDe?.let { VibrationThresholds.evaluateAccelerationG(it) }
-    val accNdeZone = accNde?.let { VibrationThresholds.evaluateAccelerationG(it) }
     val dispZone = disp?.let { VibrationThresholds.evaluateDisplacement(it) }
 
     val hasAnyReading = maxVel != null || maxAcc != null || disp != null
@@ -530,66 +567,82 @@ fun VibrationScreen(
                                 icon = Icons.Outlined.Speed,
                             )
 
-                            // Velocity section
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // Velocity tri-axial section (DE & NDE: Vertical / Horizontal / Axial)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MetricHeaderRow(
-                                    title = "Velocity (mm/s RMS)",
+                                    title = "Velocity (mm/s RMS) • V / H / A",
                                     limitText = "Green ≤ $normalVelMax • Yellow ≤ $warnVelMax • Red > $warnVelMax",
                                     zone = velZone,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ZoneOutlinedInput(
-                                        value = velDeText,
-                                        onValueChange = { velDeText = it },
-                                        label = "DE Velocity",
-                                        suffix = "mm/s",
-                                        zone = velDeZone,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("vibration_vel_de_input"),
-                                    )
-                                    ZoneOutlinedInput(
-                                        value = velNdeText,
-                                        onValueChange = { velNdeText = it },
-                                        label = "NDE Velocity",
-                                        suffix = "mm/s",
-                                        zone = velNdeZone,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("vibration_vel_nde_input"),
-                                    )
-                                }
+                                TriAxialInputGroup(
+                                    title = "DE (Drive End)",
+                                    maxValue = maxVelDe,
+                                    unit = "mm/s",
+                                    vText = velDeVText,
+                                    hText = velDeHText,
+                                    aText = velDeAText,
+                                    vZone = velDeVZone,
+                                    hZone = velDeHZone,
+                                    aZone = velDeAZone,
+                                    onVChange = { velDeVText = it },
+                                    onHChange = { velDeHText = it },
+                                    onAChange = { velDeAText = it },
+                                    tagPrefix = "vib_vel_de",
+                                )
+                                TriAxialInputGroup(
+                                    title = "NDE (Non-Drive End)",
+                                    maxValue = maxVelNde,
+                                    unit = "mm/s",
+                                    vText = velNdeVText,
+                                    hText = velNdeHText,
+                                    aText = velNdeAText,
+                                    vZone = velNdeVZone,
+                                    hZone = velNdeHZone,
+                                    aZone = velNdeAZone,
+                                    onVChange = { velNdeVText = it },
+                                    onHChange = { velNdeHText = it },
+                                    onAChange = { velNdeAText = it },
+                                    tagPrefix = "vib_vel_nde",
+                                )
                             }
 
-                            // Acceleration section
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // Acceleration tri-axial section (optional DE & NDE: V / H / A)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MetricHeaderRow(
-                                    title = "Acceleration (g RMS)",
+                                    title = "Acceleration (g RMS) • V / H / A",
                                     limitText = "Green ≤ ${VibrationThresholds.ACCEL_G_NORMAL_MAX} • Yellow ≤ ${VibrationThresholds.ACCEL_G_WARNING_MAX} • Red > ${VibrationThresholds.ACCEL_G_WARNING_MAX}",
                                     zone = accZone,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ZoneOutlinedInput(
-                                        value = accDeText,
-                                        onValueChange = { accDeText = it },
-                                        label = "DE Accel.",
-                                        suffix = "g",
-                                        zone = accDeZone,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("vibration_acc_de_input"),
-                                    )
-                                    ZoneOutlinedInput(
-                                        value = accNdeText,
-                                        onValueChange = { accNdeText = it },
-                                        label = "NDE Accel.",
-                                        suffix = "g",
-                                        zone = accNdeZone,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("vibration_acc_nde_input"),
-                                    )
-                                }
+                                TriAxialInputGroup(
+                                    title = "DE (Drive End)",
+                                    maxValue = maxAccDe,
+                                    unit = "g",
+                                    vText = accDeVText,
+                                    hText = accDeHText,
+                                    aText = accDeAText,
+                                    vZone = accDeVZone,
+                                    hZone = accDeHZone,
+                                    aZone = accDeAZone,
+                                    onVChange = { accDeVText = it },
+                                    onHChange = { accDeHText = it },
+                                    onAChange = { accDeAText = it },
+                                    tagPrefix = "vib_acc_de",
+                                )
+                                TriAxialInputGroup(
+                                    title = "NDE (Non-Drive End)",
+                                    maxValue = maxAccNde,
+                                    unit = "g",
+                                    vText = accNdeVText,
+                                    hText = accNdeHText,
+                                    aText = accNdeAText,
+                                    vZone = accNdeVZone,
+                                    hZone = accNdeHZone,
+                                    aZone = accNdeAZone,
+                                    onVChange = { accNdeVText = it },
+                                    onHChange = { accNdeHText = it },
+                                    onAChange = { accNdeAText = it },
+                                    tagPrefix = "vib_acc_nde",
+                                )
                             }
 
                             // Displacement & Bearing Temp
@@ -671,24 +724,37 @@ fun VibrationScreen(
                                                 recordedAt = MaintenanceRepository.nowShort(),
                                                 machineGroup = machineGroup,
                                                 isFlexibleFoundation = isFlexible,
-                                                velocityDeMms = velDe ?: 0.0,
-                                                velocityNdeMms = velNde ?: 0.0,
-                                                accelerationDeG = accDe ?: 0.0,
-                                                accelerationNdeG = accNde ?: 0.0,
+                                                velocityDeMms = maxVelDe ?: 0.0,
+                                                velocityNdeMms = maxVelNde ?: 0.0,
+                                                velDeV = velDeV ?: 0.0,
+                                                velDeH = velDeH ?: 0.0,
+                                                velDeA = velDeA ?: 0.0,
+                                                velNdeV = velNdeV ?: 0.0,
+                                                velNdeH = velNdeH ?: 0.0,
+                                                velNdeA = velNdeA ?: 0.0,
+                                                accelerationDeG = maxAccDe ?: 0.0,
+                                                accelerationNdeG = maxAccNde ?: 0.0,
+                                                accDeV = accDeV ?: 0.0,
+                                                accDeH = accDeH ?: 0.0,
+                                                accDeA = accDeA ?: 0.0,
+                                                accNdeV = accNdeV ?: 0.0,
+                                                accNdeH = accNdeH ?: 0.0,
+                                                accNdeA = accNdeA ?: 0.0,
                                                 displacementUm = disp ?: 0.0,
                                                 bearingTempC = tempText.trim(),
                                                 overallZone = overallZone,
                                                 notes = notesText.trim(),
                                             ),
                                         )
-                                        velDeText = ""
-                                        velNdeText = ""
-                                        accDeText = ""
-                                        accNdeText = ""
+                                        velDeVText = ""; velDeHText = ""; velDeAText = ""
+                                        velNdeVText = ""; velNdeHText = ""; velNdeAText = ""
+                                        accDeVText = ""; accDeHText = ""; accDeAText = ""
+                                        accNdeVText = ""; accNdeHText = ""; accNdeAText = ""
                                         dispText = ""
                                         tempText = ""
                                         notesText = ""
                                         loadHistory()
+                                        FeedbackHelper.playSuccessChime()
                                         snackbarHostState.showSnackbar("Vibration record saved (${overallZone.labelEn}).")
                                     }
                                 },
@@ -899,6 +965,97 @@ private fun MetricHeaderRow(title: String, limitText: String, zone: VibrationZon
 }
 
 @Composable
+private fun TriAxialInputGroup(
+    title: String,
+    maxValue: Double?,
+    unit: String,
+    vText: String,
+    hText: String,
+    aText: String,
+    vZone: VibrationZone?,
+    hZone: VibrationZone?,
+    aZone: VibrationZone?,
+    onVChange: (String) -> Unit,
+    onHChange: (String) -> Unit,
+    onAChange: (String) -> Unit,
+    tagPrefix: String,
+) {
+    val groupZone = listOfNotNull(vZone, hZone, aZone).takeIf { it.isNotEmpty() }
+        ?.let { VibrationThresholds.worstZone(*it.toTypedArray()) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(groupZone?.color?.copy(alpha = 0.05f) ?: AppColors.SurfaceMuted)
+            .border(
+                1.dp,
+                groupZone?.color?.copy(alpha = 0.35f) ?: AppColors.BorderSubtle,
+                RoundedCornerShape(12.dp),
+            )
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = groupZone?.color ?: AppColors.PrimaryDeep,
+            )
+            if (maxValue != null && groupZone != null) {
+                Text(
+                    text = "Max: ${fmt(maxValue)} $unit",
+                    fontFamily = MonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = groupZone.color,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(groupZone.color.copy(alpha = 0.13f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ZoneOutlinedInput(
+                value = vText,
+                onValueChange = onVChange,
+                label = "Vertical",
+                suffix = "",
+                zone = vZone,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${tagPrefix}_v"),
+            )
+            ZoneOutlinedInput(
+                value = hText,
+                onValueChange = onHChange,
+                label = "Horizontal",
+                suffix = "",
+                zone = hZone,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${tagPrefix}_h"),
+            )
+            ZoneOutlinedInput(
+                value = aText,
+                onValueChange = onAChange,
+                label = "Axial",
+                suffix = "",
+                zone = aZone,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${tagPrefix}_a"),
+            )
+        }
+    }
+}
+
+@Composable
 private fun ZoneOutlinedInput(
     value: String,
     onValueChange: (String) -> Unit,
@@ -911,17 +1068,19 @@ private fun ZoneOutlinedInput(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        suffix = { Text(suffix, fontFamily = MonoFontFamily, fontSize = 10.5.sp) },
+        label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        suffix = if (suffix.isNotBlank()) {
+            { Text(suffix, fontFamily = MonoFontFamily, fontSize = 10.5.sp) }
+        } else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(11.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = activeColor ?: AppColors.Primary,
-            unfocusedBorderColor = activeColor?.copy(alpha = 0.65f) ?: AppColors.Border,
-            focusedContainerColor = activeColor?.copy(alpha = 0.08f) ?: AppColors.SurfaceMuted,
-            unfocusedContainerColor = activeColor?.copy(alpha = 0.07f) ?: AppColors.SurfaceMuted,
+            unfocusedBorderColor = activeColor?.copy(alpha = 0.7f) ?: AppColors.Border,
+            focusedContainerColor = activeColor?.copy(alpha = 0.09f) ?: AppColors.Surface,
+            unfocusedContainerColor = activeColor?.copy(alpha = 0.07f) ?: AppColors.Surface,
             focusedLabelColor = activeColor ?: AppColors.Primary,
             unfocusedLabelColor = activeColor ?: AppColors.TextMuted,
         ),
@@ -936,7 +1095,7 @@ private fun VibrationHistoryCard(
 ) {
     val zColor = record.overallZone.color
     SectionCard(stripeColor = zColor, borderColor = zColor.copy(alpha = 0.35f)) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TagChip(text = record.equipmentTag)
                 Spacer(Modifier.width(8.dp))
@@ -971,25 +1130,52 @@ private fun VibrationHistoryCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val maxV = maxOf(record.velocityDeMms, record.velocityNdeMms)
-                val vz = record.machineGroup.evaluateVelocity(maxV, record.isFlexibleFoundation)
+            if (record.hasTriAxialVelocity) {
+                TriAxialSummaryStrip(
+                    label = "Vel DE (mm/s)",
+                    v = record.velDeV,
+                    h = record.velDeH,
+                    a = record.velDeA,
+                    eval = { record.machineGroup.evaluateVelocity(it, record.isFlexibleFoundation) },
+                )
+                TriAxialSummaryStrip(
+                    label = "Vel NDE (mm/s)",
+                    v = record.velNdeV,
+                    h = record.velNdeH,
+                    a = record.velNdeA,
+                    eval = { record.machineGroup.evaluateVelocity(it, record.isFlexibleFoundation) },
+                )
+            } else if (record.maxVelocityOverall > 0.0) {
+                val vz = record.machineGroup.evaluateVelocity(record.maxVelocityOverall, record.isFlexibleFoundation)
                 ReadingBadge(
-                    label = "Vel DE/NDE",
+                    label = "Vel DE / NDE",
                     value = "${fmt(record.velocityDeMms)} / ${fmt(record.velocityNdeMms)} mm/s",
                     color = vz.color,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                val maxA = maxOf(record.accelerationDeG, record.accelerationNdeG)
-                val az = VibrationThresholds.evaluateAccelerationG(maxA)
+            }
+            if (record.hasTriAxialAccel) {
+                TriAxialSummaryStrip(
+                    label = "Acc DE (g)",
+                    v = record.accDeV,
+                    h = record.accDeH,
+                    a = record.accDeA,
+                    eval = { VibrationThresholds.evaluateAccelerationG(it) },
+                )
+                TriAxialSummaryStrip(
+                    label = "Acc NDE (g)",
+                    v = record.accNdeV,
+                    h = record.accNdeH,
+                    a = record.accNdeA,
+                    eval = { VibrationThresholds.evaluateAccelerationG(it) },
+                )
+            } else if (record.maxAccelOverall > 0.0) {
+                val az = VibrationThresholds.evaluateAccelerationG(record.maxAccelOverall)
                 ReadingBadge(
-                    label = "Acc DE/NDE",
+                    label = "Acc DE / NDE",
                     value = "${fmt(record.accelerationDeG)} / ${fmt(record.accelerationNdeG)} g",
                     color = az.color,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Row(
@@ -1027,6 +1213,54 @@ private fun VibrationHistoryCard(
                 fontSize = 9.5.sp,
                 color = AppColors.TextMuted,
             )
+        }
+    }
+}
+
+@Composable
+private fun TriAxialSummaryStrip(
+    label: String,
+    v: Double,
+    h: Double,
+    a: Double,
+    eval: (Double) -> VibrationZone,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = AppColors.TextSecondary,
+            modifier = Modifier.width(86.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        listOf("V" to v, "H" to h, "A" to a).forEach { (axis, value) ->
+            val z = eval(value)
+            val col = if (value > 0.0) z.color else AppColors.TextMuted
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(col.copy(alpha = if (value > 0.0) 0.10f else 0.06f))
+                    .border(1.dp, col.copy(alpha = if (value > 0.0) 0.38f else 0.18f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(axis, fontFamily = MonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = col)
+                Text(
+                    if (value > 0.0) fmt(value) else "-",
+                    fontFamily = MonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = col,
+                )
+            }
         }
     }
 }

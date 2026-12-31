@@ -196,8 +196,34 @@ fun BrandedTopBar(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    content = actions,
-                )
+                ) {
+                    actions()
+                    val openDeveloper = LocalOpenDeveloperProfile.current
+                    if (openDeveloper != null) {
+                        IconButton(
+                            onClick = openDeveloper,
+                            modifier = Modifier.testTag("open_developer_profile_button"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, AppColors.AccentGold, CircleShape)
+                                    .background(AppColors.PrimaryDeep),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.developer_ahmed_nabil),
+                                    contentDescription = "بيانات مطور البرنامج",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (bottomContent != null) {

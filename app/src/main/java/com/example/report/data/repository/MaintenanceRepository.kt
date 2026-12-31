@@ -18,6 +18,7 @@ import com.example.report.data.model.AttendanceRecord
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EmployeeEvaluation
 import com.example.report.data.model.EquipmentItem
+import com.example.report.data.model.EquipmentRef
 import com.example.report.data.model.InsulationReading
 import com.example.report.data.model.InsulationTestRecord
 import com.example.report.data.model.IsoMachineGroup
@@ -166,6 +167,7 @@ class MaintenanceRepository(
         return rows.map { r ->
             val attachments = decodeStringList(r.attachments)
             val spareParts = decodeStringList(r.spareParts)
+            val extraEquipment = decodeEquipmentRefs(r.additionalEquipment)
             MaintenanceReport(
                 id = r.id,
                 reportDate = r.reportDate,
@@ -175,6 +177,8 @@ class MaintenanceRepository(
                 workType = WorkType.fromKey(r.workType),
                 workDetails = r.workDetails,
                 motorSerialNumber = r.motorSerialNumber,
+                additionalEquipment = extraEquipment,
+                notes = r.notes,
                 attachments = attachments,
                 spareParts = spareParts,
                 safetyCompliance = r.safetyCompliance,
@@ -189,6 +193,12 @@ class MaintenanceRepository(
 
     private fun decodeStringList(raw: String): List<String> = try {
         json.decodeFromString<List<String>>(raw)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun decodeEquipmentRefs(raw: String): List<EquipmentRef> = try {
+        json.decodeFromString<List<EquipmentRef>>(raw).filter { it.tag.isNotBlank() }
     } catch (_: Exception) {
         emptyList()
     }
@@ -244,6 +254,12 @@ class MaintenanceRepository(
                         workType = report.workType.key,
                         workDetails = report.workDetails.trim(),
                         motorSerialNumber = report.motorSerialNumber.trim(),
+                        additionalEquipment = json.encodeToString(
+                            report.additionalEquipment
+                                .map { EquipmentRef(it.tag.trim(), it.name.trim()) }
+                                .filter { it.tag.isNotEmpty() },
+                        ),
+                        notes = report.notes.trim(),
                         attachments = json.encodeToString(report.attachments),
                         spareParts = json.encodeToString(report.spareParts.take(MAX_SPARE_PARTS)),
                         safetyCompliance = report.safetyCompliance.coerceIn(0, 100),
@@ -270,6 +286,12 @@ class MaintenanceRepository(
                         workType = report.workType.key,
                         workDetails = report.workDetails.trim(),
                         motorSerialNumber = report.motorSerialNumber.trim(),
+                        additionalEquipment = json.encodeToString(
+                            report.additionalEquipment
+                                .map { EquipmentRef(it.tag.trim(), it.name.trim()) }
+                                .filter { it.tag.isNotEmpty() },
+                        ),
+                        notes = report.notes.trim(),
                         attachments = json.encodeToString(report.attachments),
                         spareParts = json.encodeToString(report.spareParts.take(MAX_SPARE_PARTS)),
                         safetyCompliance = report.safetyCompliance.coerceIn(0, 100),
@@ -588,10 +610,22 @@ class MaintenanceRepository(
                 recordedAt = record.recordedAt.ifBlank { now },
                 machineGroup = record.machineGroup.key,
                 foundation = if (record.isFlexibleFoundation) "FLEXIBLE" else "RIGID",
-                velocityMms = record.velocityDeMms,
-                velocityNdeMms = record.velocityNdeMms,
-                accelerationG = record.accelerationDeG,
-                accelerationNdeG = record.accelerationNdeG,
+                velocityMms = record.maxVelocityDe,
+                velocityNdeMms = record.maxVelocityNde,
+                velocityDeVMms = record.velDeV,
+                velocityDeHMms = record.velDeH,
+                velocityDeAMms = record.velDeA,
+                velocityNdeVMms = record.velNdeV,
+                velocityNdeHMms = record.velNdeH,
+                velocityNdeAMms = record.velNdeA,
+                accelerationG = record.maxAccelDe,
+                accelerationNdeG = record.maxAccelNde,
+                accelerationDeVG = record.accDeV,
+                accelerationDeHG = record.accDeH,
+                accelerationDeAG = record.accDeA,
+                accelerationNdeVG = record.accNdeV,
+                accelerationNdeHG = record.accNdeH,
+                accelerationNdeAG = record.accNdeA,
                 displacementUm = record.displacementUm,
                 bearingTempC = record.bearingTempC.trim(),
                 overallZone = record.overallZone.key,
@@ -787,6 +821,8 @@ class MaintenanceRepository(
                         put("equipment_tag", r.equipmentTag); put("equipment_name", r.equipmentName)
                         put("work_type", r.workType); put("work_details", r.workDetails)
                         put("motor_serial_number", r.motorSerialNumber)
+                        put("additional_equipment", r.additionalEquipment)
+                        put("notes", r.notes)
                         put("attachments", r.attachments); put("spare_parts", r.spareParts)
                         put("safety_compliance", r.safetyCompliance)
                         put("instruction_compliance", r.instructionCompliance)
@@ -931,6 +967,8 @@ class MaintenanceRepository(
                             workType = o.str("work_type"),
                             workDetails = o.str("work_details"),
                             motorSerialNumber = o.str("motor_serial_number"),
+                            additionalEquipment = o.str("additional_equipment").ifBlank { "[]" },
+                            notes = o.str("notes"),
                             attachments = o.str("attachments").ifBlank { "[]" },
                             spareParts = o.str("spare_parts").ifBlank { "[]" },
                             safetyCompliance = o["safety_compliance"]?.jsonPrimitive?.intOrNull ?: 100,
@@ -1091,8 +1129,20 @@ class MaintenanceRepository(
         isFlexibleFoundation = foundation.equals("FLEXIBLE", ignoreCase = true),
         velocityDeMms = velocityMms,
         velocityNdeMms = velocityNdeMms,
+        velDeV = velocityDeVMms,
+        velDeH = velocityDeHMms,
+        velDeA = velocityDeAMms,
+        velNdeV = velocityNdeVMms,
+        velNdeH = velocityNdeHMms,
+        velNdeA = velocityNdeAMms,
         accelerationDeG = accelerationG,
         accelerationNdeG = accelerationNdeG,
+        accDeV = accelerationDeVG,
+        accDeH = accelerationDeHG,
+        accDeA = accelerationDeAG,
+        accNdeV = accelerationNdeVG,
+        accNdeH = accelerationNdeHG,
+        accNdeA = accelerationNdeAG,
         displacementUm = displacementUm,
         bearingTempC = bearingTempC,
         overallZone = VibrationZone.fromKey(overallZone),

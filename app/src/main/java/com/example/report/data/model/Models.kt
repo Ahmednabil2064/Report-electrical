@@ -170,6 +170,12 @@ data class ReportTechnician(
     val housekeepingCompliance: Int = 100,
 )
 
+@Serializable
+data class EquipmentRef(
+    val tag: String,
+    val name: String = "",
+)
+
 data class MaintenanceReport(
     val id: Long = 0L,
     val reportDate: String,
@@ -182,12 +188,17 @@ data class MaintenanceReport(
     val createdAt: String = "",
     val updatedAt: String = "",
     val motorSerialNumber: String = "",
+    val additionalEquipment: List<EquipmentRef> = emptyList(),
+    val notes: String = "",
     val attachments: List<String> = emptyList(),
     val spareParts: List<String> = emptyList(),
     val safetyCompliance: Int = 100,
     val instructionCompliance: Int = 100,
     val housekeepingCompliance: Int = 100,
-)
+) {
+    val allEquipment: List<EquipmentRef>
+        get() = listOf(EquipmentRef(equipmentTag, equipmentName)) + additionalEquipment.filter { it.tag.isNotBlank() }
+}
 
 data class EmployeeEvaluation(
     val employeeCode: String,
@@ -348,14 +359,50 @@ data class VibrationRecord(
     val isFlexibleFoundation: Boolean = false,
     val velocityDeMms: Double = 0.0,
     val velocityNdeMms: Double = 0.0,
+    val velDeV: Double = 0.0,
+    val velDeH: Double = 0.0,
+    val velDeA: Double = 0.0,
+    val velNdeV: Double = 0.0,
+    val velNdeH: Double = 0.0,
+    val velNdeA: Double = 0.0,
     val accelerationDeG: Double = 0.0,
     val accelerationNdeG: Double = 0.0,
+    val accDeV: Double = 0.0,
+    val accDeH: Double = 0.0,
+    val accDeA: Double = 0.0,
+    val accNdeV: Double = 0.0,
+    val accNdeH: Double = 0.0,
+    val accNdeA: Double = 0.0,
     val displacementUm: Double = 0.0,
     val bearingTempC: String = "",
     val overallZone: VibrationZone = VibrationZone.NORMAL,
     val notes: String = "",
     val createdAt: String = "",
-)
+) {
+    val hasTriAxialVelocity: Boolean
+        get() = velDeV > 0.0 || velDeH > 0.0 || velDeA > 0.0 || velNdeV > 0.0 || velNdeH > 0.0 || velNdeA > 0.0
+
+    val hasTriAxialAccel: Boolean
+        get() = accDeV > 0.0 || accDeH > 0.0 || accDeA > 0.0 || accNdeV > 0.0 || accNdeH > 0.0 || accNdeA > 0.0
+
+    val maxVelocityDe: Double
+        get() = maxOf(velDeV, velDeH, velDeA, velocityDeMms)
+
+    val maxVelocityNde: Double
+        get() = maxOf(velNdeV, velNdeH, velNdeA, velocityNdeMms)
+
+    val maxVelocityOverall: Double
+        get() = maxOf(maxVelocityDe, maxVelocityNde)
+
+    val maxAccelDe: Double
+        get() = maxOf(accDeV, accDeH, accDeA, accelerationDeG)
+
+    val maxAccelNde: Double
+        get() = maxOf(accNdeV, accNdeH, accNdeA, accelerationNdeG)
+
+    val maxAccelOverall: Double
+        get() = maxOf(maxAccelDe, maxAccelNde)
+}
 
 // ---------- Insulation Resistance Test (Megger / IEEE 43) ----------
 enum class ResistanceUnit(val symbol: String) {

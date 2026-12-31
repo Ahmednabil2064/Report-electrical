@@ -27,6 +27,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
@@ -60,6 +62,7 @@ import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Engineering
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -83,8 +86,10 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -114,6 +119,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.example.report.data.service.MaintenanceAlarmScheduler
 import com.example.report.ui.MainViewModel
+import com.example.report.ui.components.DeveloperProfileDrawer
+import com.example.report.ui.components.ElectricalTransitionOverlay
+import com.example.report.ui.components.LocalOpenDeveloperProfile
 import com.example.report.ui.components.interactivePress
 import com.example.report.ui.screens.AttendanceScreen
 import com.example.report.ui.screens.DailyReportsScreen
@@ -476,13 +484,27 @@ private fun ErrorScreen(error: String, onRetry: () -> Unit) {
 private fun HomeShell(vm: MainViewModel) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showDeveloperDrawer by remember { mutableStateOf(false) }
+    var lastObservedTab by remember { mutableIntStateOf(state.selectedTab) }
+    var transitionTrigger by remember { mutableIntStateOf(0) }
+    var transitionTab by remember { mutableIntStateOf(state.selectedTab) }
 
-    BackHandler(enabled = state.selectedTab >= 4) {
+    LaunchedEffect(state.selectedTab) {
+        if (state.selectedTab != lastObservedTab) {
+            lastObservedTab = state.selectedTab
+            transitionTab = state.selectedTab
+            transitionTrigger += 1
+        }
+    }
+
+    BackHandler(enabled = state.selectedTab >= 4 && !showDeveloperDrawer) {
         vm.selectTab(0)
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(AppColors.Background)) {
-        val useRail = maxWidth >= 840.dp
+    CompositionLocalProvider(LocalOpenDeveloperProfile provides { showDeveloperDrawer = true }) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().background(AppColors.Background)) {
+                val useRail = maxWidth >= 840.dp
 
         Row(modifier = Modifier.fillMaxSize()) {
             if (useRail) {
@@ -530,6 +552,34 @@ private fun HomeShell(vm: MainViewModel) {
                             ),
                             modifier = Modifier.testTag(tab.tag),
                         )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 14.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable { showDeveloperDrawer = true }
+                            .testTag("rail_developer_profile_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, AppColors.AccentGold, CircleShape)
+                                .background(AppColors.Primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.developer_ahmed_nabil),
+                                contentDescription = "بيانات مطور البرنامج",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape),
+                            )
+                        }
                     }
                 }
             }
@@ -609,20 +659,30 @@ private fun HomeShell(vm: MainViewModel) {
                     }
                 }
 
-                // Slim subtle credit line integrated cleanly above navigation
-                Box(
+                // Slim clickable developer credit bar opening the profile drawer
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(AppColors.SurfaceMuted)
-                        .padding(vertical = 2.dp),
-                    contentAlignment = Alignment.Center,
+                        .clickable { showDeveloperDrawer = true }
+                        .padding(vertical = 3.dp)
+                        .testTag("credit_developer_profile_button"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Engineering,
+                        contentDescription = null,
+                        tint = AppColors.Primary.copy(alpha = 0.72f),
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.developer_credit),
-                        color = AppColors.TextMuted.copy(alpha = 0.72f),
+                        color = AppColors.TextMuted.copy(alpha = 0.85f),
                         fontFamily = MonoFontFamily,
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
 
@@ -697,6 +757,20 @@ private fun HomeShell(vm: MainViewModel) {
                     }
                 }
             }
+        }
+            }
+
+            // Electrical tools & symbols navigation transition overlay (non-blocking)
+            ElectricalTransitionOverlay(
+                triggerKey = transitionTrigger,
+                targetTab = transitionTab,
+            )
+
+            // Developer Profile Side Drawer
+            DeveloperProfileDrawer(
+                visible = showDeveloperDrawer,
+                onDismiss = { showDeveloperDrawer = false },
+            )
         }
     }
 

@@ -76,8 +76,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -109,6 +107,7 @@ import com.example.report.data.model.AttendanceRecord
 import com.example.report.data.model.AttendanceStatus
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EquipmentItem
+import com.example.report.data.model.EquipmentRef
 import com.example.report.data.model.MaintenanceReport
 import com.example.report.data.model.ReportTechnician
 import com.example.report.data.model.ShiftCycle
@@ -146,19 +145,10 @@ import kotlin.math.roundToInt
 private class StaffDraftRow(
     code: String = "",
     matched: Employee? = null,
-    performance: Float = 100f,
-    safety: Float = 100f,
-    instruction: Float = 100f,
-    housekeeping: Float = 100f,
 ) {
     var code by mutableStateOf(code)
     var matchedEmployee by mutableStateOf(matched)
     var notFound by mutableStateOf(false)
-    var performanceScore by mutableStateOf(performance)
-    var safetyScore by mutableStateOf(safety)
-    var instructionScore by mutableStateOf(instruction)
-    var housekeepingScore by mutableStateOf(housekeeping)
-    var showCompliance by mutableStateOf(false)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -194,15 +184,18 @@ fun DailyReportsScreen(
     var equipNameText by remember { mutableStateOf("") }
     var motorSerialText by remember { mutableStateOf("") }
     var detailsText by remember { mutableStateOf("") }
+    var notesText by remember { mutableStateOf("") }
     var selectedEquipment by remember { mutableStateOf<EquipmentItem?>(null) }
     var selectedWorkType by remember { mutableStateOf(WorkType.PREVENTIVE_MAINTENANCE) }
     var workTypeDropdownExpanded by remember { mutableStateOf(false) }
 
+    val extraEquipment = remember { mutableStateListOf<EquipmentRef>() }
     val attachments = remember { mutableStateListOf<String>() }
     val spareParts = remember { mutableStateListOf("") }
     val staffRows = remember { mutableStateListOf(StaffDraftRow()) }
 
     var showEquipmentPicker by remember { mutableStateOf(false) }
+    var extraEquipmentPickerIndex by remember { mutableStateOf<Int?>(null) }
     var staffPickerIndex by remember { mutableStateOf<Int?>(null) }
     var deleteCandidate by remember { mutableStateOf<MaintenanceReport?>(null) }
     var pdfSheetFile by remember { mutableStateOf<File?>(null) }
@@ -263,6 +256,8 @@ fun DailyReportsScreen(
         equipNameText = ""
         motorSerialText = ""
         detailsText = ""
+        notesText = ""
+        extraEquipment.clear()
         selectedWorkType = WorkType.PREVENTIVE_MAINTENANCE
         attachments.clear()
         spareParts.clear()
@@ -278,6 +273,9 @@ fun DailyReportsScreen(
         equipNameText = report.equipmentName
         motorSerialText = report.motorSerialNumber
         detailsText = report.workDetails
+        notesText = report.notes
+        extraEquipment.clear()
+        extraEquipment.addAll(report.additionalEquipment)
         selectedEquipment = findEquipment(report.equipmentTag)
         selectedWorkType = report.workType
         attachments.clear()
@@ -294,10 +292,6 @@ fun DailyReportsScreen(
                     StaffDraftRow(
                         code = t.codeNo,
                         matched = emp,
-                        performance = t.performanceScore.toFloat(),
-                        safety = t.safetyCompliance.toFloat(),
-                        instruction = t.instructionCompliance.toFloat(),
-                        housekeeping = t.housekeepingCompliance.toFloat(),
                     ),
                 )
             }
@@ -377,10 +371,10 @@ fun DailyReportsScreen(
                         sapNo = emp.sapNo,
                         name = emp.name,
                         jobTitle = emp.jobTitle,
-                        performanceScore = row.performanceScore.roundToInt(),
-                        safetyCompliance = row.safetyScore.roundToInt(),
-                        instructionCompliance = row.instructionScore.roundToInt(),
-                        housekeepingCompliance = row.housekeepingScore.roundToInt(),
+                        performanceScore = 100,
+                        safetyCompliance = 100,
+                        instructionCompliance = 100,
+                        housekeepingCompliance = 100,
                     ),
                 )
             }
@@ -400,8 +394,12 @@ fun DailyReportsScreen(
                     dailySeq = editingSeq,
                     equipmentTag = tag,
                     equipmentName = equipName,
+                    additionalEquipment = extraEquipment
+                        .map { it.copy(tag = it.tag.trim(), name = it.name.trim()) }
+                        .filter { it.tag.isNotBlank() },
                     workType = selectedWorkType,
                     workDetails = details,
+                    notes = notesText.trim(),
                     motorSerialNumber = motorSerialText.trim(),
                     attachments = attachments.toList(),
                     spareParts = spareParts.map { it.trim() }.filter { it.isNotEmpty() }.take(MaintenanceRepository.MAX_SPARE_PARTS),
@@ -789,7 +787,78 @@ fun DailyReportsScreen(
                                         }
                                     }
 
-                                    Spacer(Modifier.height(16.dp))
+                                    Spacer(Modifier.height(8.dp))
+                                    // Additional Equipment (multiple tags in same report)
+                                    extraEquipment.forEachIndexed { idx, eqRef ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            OutlinedTextField(
+                                                value = eqRef.tag,
+                                                onValueChange = { valStr ->
+                                                    val match = findEquipment(valStr)
+                                                    extraEquipment[idx] = EquipmentRef(
+                                                        tag = valStr,
+                                                        name = match?.description ?: eqRef.name,
+                                                    )
+                                                },
+                                                label = { Text("Tag #${idx + 2}") },
+                                                trailingIcon = {
+                                                    IconButton(
+                                                        onClick = { extraEquipmentPickerIndex = idx },
+                                                        modifier = Modifier.testTag("browse_extra_equipment_$idx"),
+                                                    ) {
+                                                        Icon(Icons.Outlined.Search, contentDescription = "Pick additional tag", tint = AppColors.Primary, modifier = Modifier.size(18.dp))
+                                                    }
+                                                },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(5f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    unfocusedBorderColor = AppColors.Border,
+                                                    focusedContainerColor = AppColors.SurfaceMuted,
+                                                    unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                ),
+                                            )
+                                            OutlinedTextField(
+                                                value = eqRef.name,
+                                                onValueChange = { extraEquipment[idx] = eqRef.copy(name = it) },
+                                                label = { Text("Name") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(5f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    unfocusedBorderColor = AppColors.Border,
+                                                    focusedContainerColor = AppColors.SurfaceMuted,
+                                                    unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                ),
+                                            )
+                                            IconButton(onClick = { extraEquipment.removeAt(idx) }) {
+                                                Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove equipment", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { extraEquipment.add(EquipmentRef(tag = "", name = "")) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("add_equipment_button"),
+                                    ) {
+                                        Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Add Equipment • إضافة معدة أخرى",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.Primary,
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(10.dp))
                                     FormSectionHeader(
                                         step = "02",
                                         title = "Work Category & Details",
@@ -883,6 +952,45 @@ fun DailyReportsScreen(
                                                 unfocusedBorderColor = AppColors.Border,
                                                 focusedContainerColor = AppColors.SurfaceMuted,
                                                 unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            ),
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(10.dp))
+                                    val notesDir = detectLayoutDirection(notesText)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Notes • ملاحظات (اختياري)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AppColors.WarningText,
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        TagChip(
+                                            text = if (notesDir == LayoutDirection.Rtl) "RTL" else "LTR",
+                                            color = AppColors.Accent,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    CompositionLocalProvider(LocalLayoutDirection provides notesDir) {
+                                        OutlinedTextField(
+                                            value = notesText,
+                                            onValueChange = { notesText = it },
+                                            placeholder = { Text("Add optional notes, remarks, or follow-up actions...") },
+                                            minLines = 2,
+                                            maxLines = 4,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("report_notes_input"),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                unfocusedBorderColor = AppColors.WarningBorder.copy(alpha = 0.6f),
+                                                focusedBorderColor = AppColors.Accent,
+                                                focusedContainerColor = AppColors.WarningBg.copy(alpha = 0.45f),
+                                                unfocusedContainerColor = AppColors.WarningBg.copy(alpha = 0.35f),
                                             ),
                                         )
                                     }
@@ -990,7 +1098,7 @@ fun DailyReportsScreen(
                                     Spacer(Modifier.height(14.dp))
                                     FormSectionHeader(
                                         step = "04",
-                                        title = "Crew Signatures (${staffRows.size}/${MaintenanceRepository.MAX_TECHS_PER_REPORT})",
+                                        title = "القائمين على العمل • Assigned Team (${staffRows.size}/${MaintenanceRepository.MAX_TECHS_PER_REPORT})",
                                         icon = Icons.Outlined.Groups,
                                         trailing = {
                                             TextButton(
@@ -1093,38 +1201,6 @@ fun DailyReportsScreen(
                                                 if (staffRows.size > 1) {
                                                     IconButton(onClick = { staffRows.removeAt(idx) }) {
                                                         Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove staff", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
-                                                    }
-                                                }
-                                            }
-                                            if (row.matchedEmployee != null) {
-                                                Spacer(Modifier.height(6.dp))
-                                                ComplianceSlider("Performance Score (internal)", row.performanceScore) { row.performanceScore = it }
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable { row.showCompliance = !row.showCompliance }
-                                                        .padding(vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        "Safety / Instructions / Housekeeping",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = AppColors.Primary,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    Icon(
-                                                        if (row.showCompliance) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp),
-                                                        tint = AppColors.TextMuted,
-                                                    )
-                                                }
-                                                AnimatedVisibility(visible = row.showCompliance) {
-                                                    Column {
-                                                        ComplianceSlider("Safety compliance", row.safetyScore) { row.safetyScore = it }
-                                                        ComplianceSlider("Supervisor instructions", row.instructionScore) { row.instructionScore = it }
-                                                        ComplianceSlider("Housekeeping", row.housekeepingScore) { row.housekeepingScore = it }
                                                     }
                                                 }
                                             }
@@ -1231,15 +1307,24 @@ fun DailyReportsScreen(
         }
     }
 
-    if (showEquipmentPicker) {
+    if (showEquipmentPicker || extraEquipmentPickerIndex != null) {
         EquipmentPickerSheet(
             equipmentList = equipmentList,
-            onDismiss = { showEquipmentPicker = false },
-            onSelect = { eq ->
-                selectedEquipment = eq
-                tagText = eq.tag
-                equipNameText = eq.description
+            onDismiss = {
                 showEquipmentPicker = false
+                extraEquipmentPickerIndex = null
+            },
+            onSelect = { eq ->
+                val targetExtra = extraEquipmentPickerIndex
+                if (targetExtra != null && targetExtra in extraEquipment.indices) {
+                    extraEquipment[targetExtra] = EquipmentRef(tag = eq.tag, name = eq.description)
+                } else {
+                    selectedEquipment = eq
+                    tagText = eq.tag
+                    equipNameText = eq.description
+                }
+                showEquipmentPicker = false
+                extraEquipmentPickerIndex = null
             },
         )
     }
@@ -1330,33 +1415,6 @@ fun DailyReportsScreen(
     }
 }
 
-@Composable
-private fun ComplianceSlider(label: String, value: Float, onChanged: (Float) -> Unit) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
-            TagChip(
-                text = "${value.roundToInt()}%",
-                color = if (value >= 80f) AppColors.SuccessText else if (value >= 50f) AppColors.WarningText else AppColors.ErrorText,
-            )
-        }
-        Slider(
-            value = value,
-            onValueChange = onChanged,
-            valueRange = 0f..100f,
-            steps = 19,
-            colors = SliderDefaults.colors(
-                thumbColor = AppColors.Primary,
-                activeTrackColor = AppColors.Primary,
-                inactiveTrackColor = AppColors.Border,
-            ),
-        )
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DailyReportCard(
@@ -1402,6 +1460,32 @@ private fun DailyReportCard(
                 WorkTypeBadge(workType = report.workType, compact = true)
             }
 
+            if (report.additionalEquipment.isNotEmpty()) {
+                Spacer(Modifier.height(7.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    report.additionalEquipment.forEach { eqRef ->
+                        val label = if (eqRef.name.isNotBlank()) "${eqRef.tag} • ${eqRef.name}" else eqRef.tag
+                        Text(
+                            text = "+ $label",
+                            fontFamily = MonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.Primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AppColors.PrimarySoft)
+                                .border(1.dp, AppColors.Primary.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+
             if (report.motorSerialNumber.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -1424,6 +1508,34 @@ private fun DailyReportCard(
                         .padding(11.dp),
                 ) {
                     Text(report.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
+                }
+            }
+
+            if (report.notes.isNotBlank()) {
+                Spacer(Modifier.height(7.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(report.notes)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AppColors.WarningBg)
+                            .border(1.dp, AppColors.WarningBorder.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 11.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "ملاحظات • Notes",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.WarningText,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = report.notes,
+                            fontSize = 12.sp,
+                            color = AppColors.TextDark,
+                            lineHeight = 18.sp,
+                        )
+                    }
                 }
             }
 
@@ -1475,33 +1587,73 @@ private fun DailyReportCard(
             }
 
             Spacer(Modifier.height(9.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AppColors.PrimarySoft.copy(alpha = 0.55f))
+                    .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                report.technicians.forEach { t ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(AppColors.PrimarySoft.copy(alpha = 0.7f))
-                            .border(1.dp, AppColors.Border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = t.codeNo,
-                            fontFamily = MonoFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.Primary,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = t.name,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AppColors.TextDark,
-                        )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Groups,
+                        contentDescription = null,
+                        tint = AppColors.Primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "القائمين على العمل • Assigned Team (${report.technicians.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.Primary,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    report.technicians.forEach { t ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AppColors.Surface)
+                                .border(1.dp, AppColors.Border, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = t.codeNo,
+                                fontFamily = MonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.Primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(AppColors.PrimarySoft)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column {
+                                Text(
+                                    text = t.name,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.TextDark,
+                                )
+                                if (t.jobTitle.isNotBlank()) {
+                                    Text(
+                                        text = t.jobTitle,
+                                        fontSize = 9.5.sp,
+                                        color = AppColors.TextMuted,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -621,6 +622,31 @@ private fun EquipmentTimelineRow(
                     Spacer(Modifier.weight(1f))
                     WorkTypeBadge(report.workType, compact = true)
                 }
+                if (report.additionalEquipment.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        report.additionalEquipment.forEach { eqRef ->
+                            val label = if (eqRef.name.isNotBlank()) "${eqRef.tag} • ${eqRef.name}" else eqRef.tag
+                            Text(
+                                text = "+ $label",
+                                fontFamily = MonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.Primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AppColors.PrimarySoft)
+                                    .border(1.dp, AppColors.Primary.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
                 if (report.motorSerialNumber.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
                     Text(
@@ -642,6 +668,33 @@ private fun EquipmentTimelineRow(
                             .padding(10.dp),
                     ) {
                         Text(report.workDetails, fontSize = 13.sp, color = AppColors.TextDark, lineHeight = 19.sp)
+                    }
+                }
+                if (report.notes.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    CompositionLocalProvider(LocalLayoutDirection provides detectLayoutDirection(report.notes)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AppColors.WarningBg)
+                                .border(1.dp, AppColors.WarningBorder.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = "ملاحظات • Notes",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.WarningText,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = report.notes,
+                                fontSize = 12.sp,
+                                color = AppColors.TextDark,
+                                lineHeight = 17.sp,
+                            )
+                        }
                     }
                 }
                 if (report.spareParts.isNotEmpty() || report.attachments.isNotEmpty()) {
@@ -670,30 +723,55 @@ private fun EquipmentTimelineRow(
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Safety ${report.safetyCompliance}%  •  Instructions ${report.instructionCompliance}%  •  Housekeeping ${report.housekeepingCompliance}%",
-                    fontFamily = MonoFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppColors.PrimaryLight,
-                )
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AppColors.PrimarySoft.copy(alpha = 0.55f))
+                        .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    report.technicians.forEach { t ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Outlined.Groups, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(14.dp))
                         Text(
-                            text = "[${t.codeNo}] ${t.name}",
+                            text = "القائمين على العمل • Assigned Team (${report.technicians.size})",
                             fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AppColors.TextDark,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AppColors.PrimarySoft)
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.Primary,
                         )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        report.technicians.forEach { t ->
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AppColors.Surface)
+                                    .border(1.dp, AppColors.Border, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "[${t.codeNo}] ${t.name}",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.TextDark,
+                                )
+                                if (t.jobTitle.isNotBlank()) {
+                                    Text(
+                                        text = t.jobTitle,
+                                        fontSize = 9.5.sp,
+                                        color = AppColors.TextMuted,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
