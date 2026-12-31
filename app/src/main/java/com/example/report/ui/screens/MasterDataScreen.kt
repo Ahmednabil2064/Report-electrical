@@ -3,7 +3,6 @@ package com.example.report.ui.screens
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import android.content.Intent
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -86,23 +84,16 @@ import com.example.report.data.service.BACKUP_DIR_NAME
 import com.example.report.data.service.ExcelImportService
 import com.example.report.data.service.LocalBackupManager
 import com.example.report.data.service.LocalBackupStatus
-import com.example.report.data.service.NameplateScanState
-import com.example.report.data.service.NameplateScannerService
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.FeedbackHelper
-import com.example.report.ui.components.NameplateScanBanner
-import com.example.report.ui.components.NameplateSourceDialog
 import com.example.report.ui.components.PdfActionsSheet
 import com.example.report.ui.components.TagChip
 import com.example.report.ui.components.TopBarExportActions
-import com.example.report.ui.components.createTempNameplatePhotoUri
 import com.example.report.ui.components.errorShake
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.MonoFontFamily
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -137,76 +128,6 @@ fun MasterDataScreen(
     var eqDialogState by remember { mutableStateOf<Pair<Boolean, EquipmentItem?>>(false to null) }
     var catDialogState by remember { mutableStateOf<Pair<Boolean, WorkCategory?>>(false to null) }
     var pdfSheetFile by remember { mutableStateOf<Pair<File, String>?>(null) }
-
-    val nameplateScanner = remember(context) { NameplateScannerService(context.applicationContext) }
-    var showNameplateSourceDialog by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var nameplateScanState by remember { mutableStateOf<NameplateScanState>(NameplateScanState.Idle) }
-    var nameplateScanJob by remember { mutableStateOf<Job?>(null) }
-
-    fun resetNameplateScan() {
-        nameplateScanJob?.cancel()
-        nameplateScanJob = null
-        nameplateScanState = NameplateScanState.Idle
-    }
-
-    fun startNameplateScan(uri: Uri) {
-        if (!eqDialogState.first) {
-            eqDialogState = true to null
-        }
-        nameplateScanJob?.cancel()
-        nameplateScanState = NameplateScanState.Scanning(uri)
-        nameplateScanJob = scope.launch {
-            try {
-                val extracted = nameplateScanner.scanNameplate(uri)
-                nameplateScanState = NameplateScanState.Success(uri, extracted)
-                FeedbackHelper.playSuccessChime()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                FeedbackHelper.playErrorSoundAndHaptic(context)
-                nameplateScanState = NameplateScanState.Error(
-                    previewUri = uri,
-                    message = e.localizedMessage ?: "Failed to analyze the motor nameplate photo.",
-                )
-            }
-        }
-    }
-
-    val takeNameplatePhotoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { saved ->
-        val uri = pendingCameraUri
-        pendingCameraUri = null
-        if (saved && uri != null) {
-            startNameplateScan(uri)
-        }
-    }
-
-    val pickNameplatePhotoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            startNameplateScan(uri)
-        }
-    }
-
-    fun launchNameplateCamera() {
-        try {
-            val uri = createTempNameplatePhotoUri(context)
-            pendingCameraUri = uri
-            takeNameplatePhotoLauncher.launch(uri)
-        } catch (e: Exception) {
-            FeedbackHelper.playErrorSoundAndHaptic(context)
-            scope.launch { snackbarHostState.showSnackbar("Camera unavailable: ${e.message}") }
-        }
-    }
-
-    fun launchNameplateGallery() {
-        pickNameplatePhotoLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-        )
-    }
 
     suspend fun loadMeta() {
         totalReports = repository.getTotalReportsCount()
@@ -662,22 +583,8 @@ fun MasterDataScreen(
                                     Spacer(Modifier.width(5.dp))
                                     Text("Excel/CSV", fontSize = 12.sp, color = AppColors.Primary, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 }
-                                OutlinedButton(
-                                    onClick = { showNameplateSourceDialog = true },
-                                    modifier = Modifier.height(48.dp).testTag("scan_nameplate_button"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, AppColors.Accent.copy(alpha = 0.55f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = AppColors.AccentSoft.copy(alpha = 0.65f)),
-                                ) {
-                                    Icon(Icons.Outlined.CameraAlt, contentDescription = "Scan motor nameplate", modifier = Modifier.size(18.dp), tint = AppColors.Accent)
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Scan", fontSize = 12.sp, color = AppColors.WarningText, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
                                 Button(
-                                    onClick = {
-                                        resetNameplateScan()
-                                        eqDialogState = true to null
-                                    },
+                                    onClick = { eqDialogState = true to null },
                                     modifier = Modifier.height(48.dp).testTag("add_equipment_button"),
                                     shape = RoundedCornerShape(12.dp),
                                 ) {
@@ -744,7 +651,7 @@ fun MasterDataScreen(
                                                 Icon(Icons.Outlined.MoreVert, contentDescription = "Equipment options", tint = AppColors.TextMuted)
                                             }
                                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
-                                                DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; resetNameplateScan(); eqDialogState = true to eq })
+                                                DropdownMenuItem(text = { Text("Edit") }, onClick = { itemMenu = false; eqDialogState = true to eq })
                                                 DropdownMenuItem(text = { Text("Delete", color = AppColors.ErrorText) }, onClick = {
                                                     itemMenu = false
                                                     scope.launch {
@@ -967,20 +874,6 @@ fun MasterDataScreen(
         )
     }
 
-    if (showNameplateSourceDialog) {
-        NameplateSourceDialog(
-            onTakePhoto = {
-                showNameplateSourceDialog = false
-                launchNameplateCamera()
-            },
-            onPickGallery = {
-                showNameplateSourceDialog = false
-                launchNameplateGallery()
-            },
-            onDismiss = { showNameplateSourceDialog = false },
-        )
-    }
-
     if (eqDialogState.first) {
         val existing = eqDialogState.second
         var tag by remember(existing) { mutableStateOf(existing?.tag.orEmpty()) }
@@ -1001,43 +894,12 @@ fun MasterDataScreen(
         var tagError by remember(existing) { mutableStateOf(false) }
         var shakeKey by remember(existing) { mutableIntStateOf(0) }
 
-        LaunchedEffect(nameplateScanState) {
-            val success = nameplateScanState as? NameplateScanState.Success ?: return@LaunchedEffect
-            val d = success.data
-            if (existing == null && d.tag.isNotBlank()) {
-                tag = d.tag
-                tagError = false
-            }
-            if (d.description.isNotBlank()) desc = d.description
-            if (d.make.isNotBlank()) make = d.make
-            if (d.type.isNotBlank()) type = d.type
-            if (d.serialNumber.isNotBlank()) serialNumber = d.serialNumber
-            if (d.frame.isNotBlank()) frame = d.frame
-            if (d.kw.isNotBlank()) kw = d.kw
-            if (d.voltage.isNotBlank()) volt = d.voltage
-            if (d.amps.isNotBlank()) amps = d.amps
-            if (d.rpm.isNotBlank()) rpm = d.rpm
-            if (d.bearingDe.isNotBlank()) de = d.bearingDe
-            if (d.bearingNde.isNotBlank()) nde = d.bearingNde
-            if (d.greaseType.isNotBlank()) greaseType = d.greaseType
-            if (d.notes.isNotBlank()) notes = d.notes
-        }
-
         AlertDialog(
-            onDismissRequest = {
-                resetNameplateScan()
-                eqDialogState = false to null
-            },
+            onDismissRequest = { eqDialogState = false to null },
             modifier = Modifier.errorShake(shakeKey),
             title = { Text(if (existing == null) "Add Equipment Tag" else "Edit Equipment", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NameplateScanBanner(
-                        scanState = nameplateScanState,
-                        onTakePhoto = { launchNameplateCamera() },
-                        onPickGallery = { launchNameplateGallery() },
-                        onRetry = { uri -> startNameplateScan(uri) },
-                    )
                     OutlinedTextField(
                         value = tag,
                         onValueChange = {
@@ -1152,7 +1014,6 @@ fun MasterDataScreen(
                             onMasterDataUpdated()
                             FeedbackHelper.playSuccessChime()
                         }
-                        resetNameplateScan()
                         eqDialogState = false to null
                     },
                     modifier = Modifier.testTag("eq_save_button"),
@@ -1161,10 +1022,7 @@ fun MasterDataScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        resetNameplateScan()
-                        eqDialogState = false to null
-                    },
+                    onClick = { eqDialogState = false to null },
                 ) { Text("Cancel") }
             },
         )
