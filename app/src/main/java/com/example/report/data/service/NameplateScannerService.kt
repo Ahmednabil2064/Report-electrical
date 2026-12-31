@@ -1,8 +1,30 @@
 package com.example.report.data.service
 
 import android.graphics.Bitmap
+import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+
+/**
+ * حالة مسح لوحة البيانات عند تعطيل Firebase.
+ */
+sealed class NameplateScanState {
+    data object Idle : NameplateScanState()
+    data class Loading(
+        val previewUri: Uri? = null,
+        val message: String? = null
+    ) : NameplateScanState()
+    data class Success(
+        val data: String = "",
+        val previewUri: Uri? = null,
+        val message: String? = null
+    ) : NameplateScanState()
+    data class Error(
+        val message: String = "خدمة المسح الذكي معطلة في هذا الإصدار.",
+        val previewUri: Uri? = null,
+        val data: String? = null
+    ) : NameplateScanState()
+}
 
 /**
  * نسخة بديلة معطّلة لـ Firebase AI لتجاوز أخطاء الترجمة عند تعطيل خدمات Google.
