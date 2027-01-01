@@ -95,12 +95,32 @@ import com.example.report.ui.theme.MonoFontFamily
 import java.io.File
 import java.util.Locale
 
+private fun resolveHeaderAnimation(title: String): HeaderAnimationType {
+    val t = title.lowercase(Locale.ROOT)
+    return when {
+        t.contains("lubricat") || t.contains("تشحيم") -> HeaderAnimationType.LUBRICATION
+        t.contains("daily") || t.contains("report") && !t.contains("رئيسية") -> HeaderAnimationType.DAILY_REPORTS
+        t.contains("vibration") || t.contains("اهتزاز") -> HeaderAnimationType.VIBRATION
+        t.contains("insulat") || t.contains("عزل") -> HeaderAnimationType.INSULATION
+        t.contains("thermal") || t.contains("حراري") -> HeaderAnimationType.THERMAL
+        t.contains("map of motor") || t.contains("خارطة") -> HeaderAnimationType.MOTOR_MAP
+        t.contains("flow") || t.contains("مخططات") -> HeaderAnimationType.FLOW
+        t.contains("schedule") || t.contains("جدول") -> HeaderAnimationType.SCHEDULE
+        t.contains("history") || t.contains("سجل") -> HeaderAnimationType.EQUIPMENT_HISTORY
+        t.contains("evaluat") || t.contains("تقييم") -> HeaderAnimationType.EVALUATION
+        t.contains("attend") || t.contains("حضور") -> HeaderAnimationType.ATTENDANCE
+        t.contains("master") || t.contains("backup") || t.contains("بيانات") -> HeaderAnimationType.MASTER_DATA
+        else -> HeaderAnimationType.HOME
+    }
+}
+
 @Composable
 fun BrandedTopBar(
     title: String,
     subtitle: String? = null,
     showLogo: Boolean = true,
     showHeroArt: Boolean = true,
+    headerAnimation: HeaderAnimationType? = null,
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
@@ -109,13 +129,14 @@ fun BrandedTopBar(
     } else {
         null
     }
+    val resolvedAnim = headerAnimation ?: resolveHeaderAnimation(title)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.linearGradient(
-                    colors = listOf(AppColors.PrimaryDeep, AppColors.Primary, AppColors.PrimaryLight),
+                    colors = listOf(AppColors.PrimaryDeep, AppColors.Primary, Color(0xFF0E2A4A)),
                 ),
             ),
     ) {
@@ -128,7 +149,12 @@ fun BrandedTopBar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .alpha(0.32f),
+                    .alpha(0.16f),
+            )
+            // Expressive animated vector scene tailored to each screen
+            ScreenHeaderAnimation(
+                type = resolvedAnim,
+                modifier = Modifier.matchParentSize(),
             )
             Box(
                 modifier = Modifier
@@ -136,8 +162,9 @@ fun BrandedTopBar(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                AppColors.PrimaryDeep.copy(alpha = 0.85f),
-                                AppColors.Primary.copy(alpha = 0.35f),
+                                AppColors.PrimaryDeep.copy(alpha = 0.72f),
+                                AppColors.PrimaryDeep.copy(alpha = 0.28f),
+                                Color.Transparent,
                             ),
                         ),
                     ),
@@ -152,7 +179,7 @@ fun BrandedTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showLogo) {
