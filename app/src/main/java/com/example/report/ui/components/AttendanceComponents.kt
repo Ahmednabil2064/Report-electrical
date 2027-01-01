@@ -372,6 +372,10 @@ fun AreaA1TeamStatusCard(
     teamStatus: List<Pair<Employee, AttendanceRecord?>>,
     onEditEmployeeStatus: (Employee, AttendanceRecord?) -> Unit,
     modifier: Modifier = Modifier,
+    teamTitle: String = "Area A1 Team — Crushers & Kiln",
+    selectedSection: String = "AREA1",
+    sectionCounts: Map<String, Int> = emptyMap(),
+    onSelectSection: ((String) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(true) }
 
@@ -414,7 +418,7 @@ fun AreaA1TeamStatusCard(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Area A1 Team — Crushers & Kiln",
+                        text = teamTitle,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.PrimaryDeep,
@@ -446,6 +450,48 @@ fun AreaA1TeamStatusCard(
                     contentDescription = "Toggle team status",
                     tint = AppColors.TextMuted,
                 )
+            }
+
+            if (onSelectSection != null) {
+                val options = listOf(
+                    "AREA1" to "Area1",
+                    "AREA2" to "AREA2",
+                    "SHIFT" to "shift staff",
+                    "ALL" to "All",
+                )
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    options.forEach { (key, label) ->
+                        val active = selectedSection == key
+                        val cnt = sectionCounts[key]
+                        val chipText = if (cnt != null) "$label ($cnt)" else label
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) AppColors.Primary else AppColors.SurfaceMuted)
+                                .border(
+                                    1.dp,
+                                    if (active) AppColors.AccentGold else AppColors.Border,
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable { onSelectSection(key) }
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = chipText,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else AppColors.TextDark,
+                            )
+                        }
+                    }
+                }
             }
 
             if (countsByStatus.isNotEmpty()) {

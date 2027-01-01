@@ -22,8 +22,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ScheduledTaskEntity::class,
         ThermalInspectionEntity::class,
         MotorMapEntity::class,
+        ContactMemberEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +41,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun scheduledTaskDao(): ScheduledTaskDao
     abstract fun thermalInspectionDao(): ThermalInspectionDao
     abstract fun motorMapDao(): MotorMapDao
+    abstract fun contactMemberDao(): ContactMemberDao
 
     companion object {
         @Volatile
@@ -227,6 +229,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `contact_members` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `phone` TEXT NOT NULL DEFAULT '',
+                        `role` TEXT NOT NULL DEFAULT 'TECHNICIAN',
+                        `parent_id` INTEGER,
+                        `department` TEXT NOT NULL DEFAULT '',
+                        `photo_path` TEXT NOT NULL DEFAULT '',
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `created_at` TEXT NOT NULL,
+                        `updated_at` TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_contact_members_role` ON `contact_members` (`role`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_contact_members_parent_id` ON `contact_members` (`parent_id`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -234,7 +259,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cement_maint_v1.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

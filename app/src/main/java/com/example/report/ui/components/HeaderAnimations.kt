@@ -43,6 +43,7 @@ enum class HeaderAnimationType {
     EVALUATION,
     ATTENDANCE,
     MASTER_DATA,
+    CONTACT_TREE,
 }
 
 internal val AnimGold = Color(0xFFFBBF24)
@@ -113,6 +114,7 @@ fun ScreenHeaderAnimation(
             HeaderAnimationType.EVALUATION -> drawEvaluationGauge(tPulse, tFast)
             HeaderAnimationType.ATTENDANCE -> drawAttendanceClock(tSlow, tFast)
             HeaderAnimationType.MASTER_DATA -> drawMasterDataSync(tFast, tSlow)
+            HeaderAnimationType.CONTACT_TREE -> drawContactTreeHeader(tFast, tPulse)
         }
     }
 }

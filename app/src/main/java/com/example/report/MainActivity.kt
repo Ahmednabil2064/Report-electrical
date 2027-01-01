@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EventAvailable
@@ -68,6 +69,7 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ContactPhone
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Engineering
@@ -134,6 +136,7 @@ import com.example.report.ui.components.ElectricalTransitionOverlay
 import com.example.report.ui.components.LocalOpenDeveloperProfile
 import com.example.report.ui.components.interactivePress
 import com.example.report.ui.screens.AttendanceScreen
+import com.example.report.ui.screens.ContactTreeScreen
 import com.example.report.ui.screens.DailyReportsScreen
 import com.example.report.ui.screens.EmployeeEvaluationScreen
 import com.example.report.ui.screens.EquipmentHistoryScreen
@@ -168,6 +171,7 @@ private val ALL_TABS = listOf(
     NavTab(10, "Thermal", "IR Camera & PDF", "nav_thermal", Icons.Outlined.Thermostat, Icons.Filled.Thermostat),
     NavTab(11, "Motor Map", "Serial & Tags", "nav_motor_map", Icons.Outlined.Hub, Icons.Filled.Hub),
     NavTab(12, "Flow", "P&ID & .M0 Tags", "nav_flow", Icons.Outlined.AccountTree, Icons.Filled.AccountTree),
+    NavTab(13, "تواصل بي", "Team Org Tree", "nav_contacts", Icons.Outlined.ContactPhone, Icons.Filled.ContactPhone),
     NavTab(8, "Schedule", "PM • 7:45 AM", "nav_schedule", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
     NavTab(2, "Insulation", "DAR & Continuity", "nav_insulation", Icons.Outlined.Bolt, Icons.Filled.Bolt),
     NavTab(4, "Equipment", "History & Specs", "nav_equipment", Icons.Outlined.History, Icons.Filled.History),
@@ -702,6 +706,11 @@ private fun HomeShell(vm: MainViewModel) {
                                 onNavigateToMotorMap = { vm.selectTab(11) },
                                 onNavigateToHistory = { vm.selectTab(4) },
                             )
+                            13 -> ContactTreeScreen(
+                                employees = state.employees,
+                                repository = vm.repository,
+                                refreshToken = state.refreshToken,
+                            )
                             else -> MasterDataScreen(
                                 equipmentList = state.equipment,
                                 employees = state.employees,
@@ -857,7 +866,7 @@ private fun HomeShell(vm: MainViewModel) {
                         ) {
                             pair.forEach { tab ->
                                 val active = state.selectedTab == tab.index
-                                val isFeatured = tab.index == 8 || tab.index == 10 || tab.index == 11 || tab.index == 12
+                                val isFeatured = tab.index == 8 || tab.index == 10 || tab.index == 11 || tab.index == 12 || tab.index == 13
                                 val interaction = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = {

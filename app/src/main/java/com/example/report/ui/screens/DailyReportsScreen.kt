@@ -7,6 +7,12 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,6 +121,7 @@ import com.example.report.data.model.WorkType
 import com.example.report.data.model.detectLayoutDirection
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.AreaA1TeamStatusCard
 import com.example.report.ui.components.AttendanceStatusPickerDialog
 import com.example.report.ui.components.BrandedTopBar
@@ -175,7 +182,8 @@ fun DailyReportsScreen(
     var dailyReports by remember { mutableStateOf<List<MaintenanceReport>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var formExpanded by remember { mutableStateOf(true) }
+    var formExpanded by remember { mutableStateOf(false) }
+    var activeReportStep by remember { mutableStateOf<Int?>(1) }
 
     var editingReportId by remember { mutableStateOf<Long?>(null) }
     var editingSeq by remember { mutableIntStateOf(1) }
@@ -200,15 +208,41 @@ fun DailyReportsScreen(
     var deleteCandidate by remember { mutableStateOf<MaintenanceReport?>(null) }
     var pdfSheetFile by remember { mutableStateOf<File?>(null) }
 
-    // Area - A1 (Crushers & Kiln) live team attendance status for the active report date
+    // Selectable team section (Area1 / AREA2 / shift staff / All) for the active report date
     var dateAttendance by remember { mutableStateOf<Map<String, AttendanceRecord>>(emptyMap()) }
     var editTeamMember by remember { mutableStateOf<Pair<Employee, AttendanceRecord?>?>(null) }
+    var selectedTeamSection by remember { mutableStateOf("AREA1") }
 
-    val areaA1Employees = remember(employees) {
-        employees.filter { ShiftCycle.isAreaA1Employee(it) }
+    val teamSectionCounts = remember(employees) {
+        mapOf(
+            "AREA1" to employees.count { ShiftCycle.areaGroupOrder(it.area) == 0 },
+            "AREA2" to employees.count { ShiftCycle.areaGroupOrder(it.area) == 1 },
+            "SHIFT" to employees.count { ShiftCycle.areaGroupOrder(it.area) == 3 },
+            "ALL" to employees.size,
+        )
     }
-    val areaA1TeamStatus = remember(areaA1Employees, dateAttendance) {
-        areaA1Employees.map { emp -> emp to dateAttendance[emp.codeNo] }
+    val selectedTeamTitle = when (selectedTeamSection) {
+        "AREA1" -> "Area1 Team — Crushers & Kiln"
+        "AREA2" -> "AREA2 Team — Raw & Cement Mill"
+        "SHIFT" -> "shift staff — Rotating Shift"
+        else -> "All Sections — Maintenance Staff"
+    }
+    val selectedTeamPdfTitle = when (selectedTeamSection) {
+        "AREA1" -> "AREA1 TEAM STATUS  •  CRUSHERS & KILN"
+        "AREA2" -> "AREA2 TEAM STATUS  •  RAW & CEMENT MILL"
+        "SHIFT" -> "SHIFT STAFF STATUS  •  ROTATING SHIFT"
+        else -> "ALL SECTIONS TEAM STATUS"
+    }
+    val selectedSectionEmployees = remember(employees, selectedTeamSection) {
+        when (selectedTeamSection) {
+            "AREA1" -> employees.filter { ShiftCycle.areaGroupOrder(it.area) == 0 }
+            "AREA2" -> employees.filter { ShiftCycle.areaGroupOrder(it.area) == 1 }
+            "SHIFT" -> employees.filter { ShiftCycle.areaGroupOrder(it.area) == 3 }
+            else -> employees
+        }
+    }
+    val areaA1TeamStatus = remember(selectedSectionEmployees, dateAttendance) {
+        selectedSectionEmployees.map { emp -> emp to dateAttendance[emp.codeNo] }
     }
 
     fun loadReports() {
@@ -297,6 +331,7 @@ fun DailyReportsScreen(
             }
         }
         formExpanded = true
+        activeReportStep = 1
     }
 
     val attachmentLauncher = rememberLauncherForActivityResult(
@@ -426,6 +461,7 @@ fun DailyReportsScreen(
                 date = dateKey,
                 reports = dailyReports,
                 areaA1TeamStatus = areaA1TeamStatus,
+                teamSectionTitle = selectedTeamPdfTitle,
             )
             pdfSheetFile = file
         }
@@ -449,6 +485,7 @@ fun DailyReportsScreen(
                                     date = dateKey,
                                     reports = dailyReports,
                                     areaA1TeamStatus = areaA1TeamStatus,
+                                    teamSectionTitle = selectedTeamPdfTitle,
                                 )
                                 pdfService.sharePdfToWhatsApp(file, "Daily Maintenance Report ($dateKey) — ${dailyReports.size} entries.")
                             }
@@ -611,11 +648,15 @@ fun DailyReportsScreen(
                     }
                 }
 
-                // Area - A1 Team Status (Crushers & Kiln) with color-coded statuses & inline edit
+                // Selectable Team Status Card (Area1 / AREA2 / shift staff / All)
                 item {
                     AreaA1TeamStatusCard(
                         dateKey = dateKey,
                         teamStatus = areaA1TeamStatus,
+                        teamTitle = selectedTeamTitle,
+                        selectedSection = selectedTeamSection,
+                        sectionCounts = teamSectionCounts,
+                        onSelectSection = { selectedTeamSection = it },
                         onEditEmployeeStatus = { emp, rec ->
                             editTeamMember = emp to rec
                         },
@@ -682,137 +723,72 @@ fun DailyReportsScreen(
                                 )
                             }
 
-                            AnimatedVisibility(visible = formExpanded) {
+                            AnimatedVisibility(
+                                visible = formExpanded,
+                                enter = expandVertically(spring(dampingRatio = 0.84f, stiffness = 360f)) + fadeIn(tween(200)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                            ) {
+                                val extraCount = extraEquipment.count { it.tag.isNotBlank() || it.name.isNotBlank() }
+                                val partsCount = spareParts.count { it.isNotBlank() }
+                                val matchedCrew = staffRows.count { it.matchedEmployee != null }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     HorizontalDivider(color = AppColors.BorderSubtle)
-                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = "اضغط على أي نافذة بالأسفل لفتحها — تُخفى النوافذ الأخرى تلقائياً لتركيز أوضح",
+                                        fontSize = 11.sp,
+                                        color = AppColors.TextMuted,
+                                    )
 
-                                    FormSectionHeader(
+                                    // Panel 01: Equipment (Optional)
+                                    AccordionSectionCard(
                                         step = "01",
-                                        title = "Equipment Identification (اختياري • Optional)",
+                                        title = "المعدة والتاج (اختياري)",
+                                        subtitle = if (tagText.isNotBlank()) {
+                                            buildString {
+                                                append(tagText)
+                                                if (equipNameText.isNotBlank()) append(" • $equipNameText")
+                                                if (extraCount > 0) append(" (+$extraCount)")
+                                            }
+                                        } else {
+                                            "تقرير عام بدون معدة — اضغط لاختيار تاج أو رقم محرك"
+                                        },
                                         icon = Icons.Outlined.PrecisionManufacturing,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = tagText,
-                                            onValueChange = { valStr ->
-                                                tagText = valStr
-                                                val match = findEquipment(valStr)
-                                                selectedEquipment = match
-                                                if (match != null) equipNameText = match.description
-                                            },
-                                            label = { Text("Tag No. (optional)") },
-                                            placeholder = { Text("Select tag...") },
-                                            trailingIcon = {
-                                                IconButton(
-                                                    onClick = { showEquipmentPicker = true },
-                                                    modifier = Modifier.testTag("browse_equipment_button"),
-                                                ) {
-                                                    Icon(Icons.Outlined.Search, contentDescription = "Browse tags", tint = AppColors.Primary)
-                                                }
-                                            },
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .weight(5f)
-                                                .testTag("report_tag_input"),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                unfocusedBorderColor = AppColors.Border,
-                                                focusedContainerColor = AppColors.SurfaceMuted,
-                                                unfocusedContainerColor = AppColors.SurfaceMuted,
-                                            ),
-                                        )
-                                        OutlinedTextField(
-                                            value = equipNameText,
-                                            onValueChange = { equipNameText = it },
-                                            readOnly = selectedEquipment != null,
-                                            label = { Text("Equipment Name") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(6f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                unfocusedBorderColor = AppColors.Border,
-                                                focusedContainerColor = AppColors.SurfaceMuted,
-                                                unfocusedContainerColor = AppColors.SurfaceMuted,
-                                            ),
-                                        )
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    OutlinedTextField(
-                                        value = motorSerialText,
-                                        onValueChange = { motorSerialText = it },
-                                        label = { Text("Motor Serial Number (optional)") },
-                                        placeholder = { Text("Enter serial number manually") },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("report_serial_input"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            unfocusedBorderColor = AppColors.Border,
-                                            focusedContainerColor = AppColors.SurfaceMuted,
-                                            unfocusedContainerColor = AppColors.SurfaceMuted,
-                                        ),
-                                    )
-                                    selectedEquipment?.takeIf { it.quickSpecSummary.isNotBlank() }?.let { eq ->
-                                        Spacer(Modifier.height(8.dp))
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(AppColors.PrimarySoft)
-                                                .border(1.dp, AppColors.Primary.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
-                                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(Icons.Outlined.Info, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = eq.quickSpecSummary,
-                                                fontFamily = MonoFontFamily,
-                                                fontSize = 11.sp,
-                                                color = AppColors.Primary,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(8.dp))
-                                    // Additional Equipment (multiple tags in same report)
-                                    extraEquipment.forEachIndexed { idx, eqRef ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(bottom = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
+                                        accentColor = AppColors.Primary,
+                                        badgeText = if (extraCount > 0) "+$extraCount" else null,
+                                        isComplete = tagText.isNotBlank(),
+                                        expanded = activeReportStep == 1,
+                                        onToggle = { activeReportStep = if (activeReportStep == 1) null else 1 },
+                                        testTag = "report_panel_equipment",
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedTextField(
-                                                value = eqRef.tag,
+                                                value = tagText,
                                                 onValueChange = { valStr ->
+                                                    tagText = valStr
                                                     val match = findEquipment(valStr)
-                                                    extraEquipment[idx] = EquipmentRef(
-                                                        tag = valStr,
-                                                        name = match?.description ?: eqRef.name,
-                                                    )
+                                                    selectedEquipment = match
+                                                    if (match != null) equipNameText = match.description
                                                 },
-                                                label = { Text("Tag #${idx + 2}") },
+                                                label = { Text("Tag No. (اختياري)") },
+                                                placeholder = { Text("اختر تاج...") },
                                                 trailingIcon = {
                                                     IconButton(
-                                                        onClick = { extraEquipmentPickerIndex = idx },
-                                                        modifier = Modifier.testTag("browse_extra_equipment_$idx"),
+                                                        onClick = { showEquipmentPicker = true },
+                                                        modifier = Modifier.testTag("browse_equipment_button"),
                                                     ) {
-                                                        Icon(Icons.Outlined.Search, contentDescription = "Pick additional tag", tint = AppColors.Primary, modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Outlined.Search, contentDescription = "Browse tags", tint = AppColors.Primary)
                                                     }
                                                 },
                                                 singleLine = true,
-                                                modifier = Modifier.weight(5f),
-                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(5f)
+                                                    .testTag("report_tag_input"),
+                                                shape = RoundedCornerShape(12.dp),
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     unfocusedBorderColor = AppColors.Border,
                                                     focusedContainerColor = AppColors.SurfaceMuted,
@@ -820,389 +796,513 @@ fun DailyReportsScreen(
                                                 ),
                                             )
                                             OutlinedTextField(
-                                                value = eqRef.name,
-                                                onValueChange = { extraEquipment[idx] = eqRef.copy(name = it) },
-                                                label = { Text("Name") },
+                                                value = equipNameText,
+                                                onValueChange = { equipNameText = it },
+                                                readOnly = selectedEquipment != null,
+                                                label = { Text("اسم المعدة") },
                                                 singleLine = true,
-                                                modifier = Modifier.weight(5f),
-                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.weight(6f),
+                                                shape = RoundedCornerShape(12.dp),
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     unfocusedBorderColor = AppColors.Border,
                                                     focusedContainerColor = AppColors.SurfaceMuted,
                                                     unfocusedContainerColor = AppColors.SurfaceMuted,
                                                 ),
                                             )
-                                            IconButton(onClick = { extraEquipment.removeAt(idx) }) {
-                                                Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove equipment", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedTextField(
+                                            value = motorSerialText,
+                                            onValueChange = { motorSerialText = it },
+                                            label = { Text("الرقم التسلسلي للمحرك (اختياري)") },
+                                            placeholder = { Text("Enter serial number manually") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("report_serial_input"),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                unfocusedBorderColor = AppColors.Border,
+                                                focusedContainerColor = AppColors.SurfaceMuted,
+                                                unfocusedContainerColor = AppColors.SurfaceMuted,
+                                            ),
+                                        )
+                                        selectedEquipment?.takeIf { it.quickSpecSummary.isNotBlank() }?.let { eq ->
+                                            Spacer(Modifier.height(8.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(AppColors.PrimarySoft)
+                                                    .border(1.dp, AppColors.Primary.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(Icons.Outlined.Info, contentDescription = null, tint = AppColors.Primary, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = eq.quickSpecSummary,
+                                                    fontFamily = MonoFontFamily,
+                                                    fontSize = 11.sp,
+                                                    color = AppColors.Primary,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
                                             }
                                         }
-                                    }
-                                    TextButton(
-                                        onClick = { extraEquipment.add(EquipmentRef(tag = "", name = "")) },
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("add_equipment_button"),
-                                    ) {
-                                        Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "Add Equipment • إضافة معدة أخرى",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AppColors.Primary,
-                                        )
+
+                                        Spacer(Modifier.height(8.dp))
+                                        extraEquipment.forEachIndexed { idx, eqRef ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = eqRef.tag,
+                                                    onValueChange = { valStr ->
+                                                        val match = findEquipment(valStr)
+                                                        extraEquipment[idx] = EquipmentRef(
+                                                            tag = valStr,
+                                                            name = match?.description ?: eqRef.name,
+                                                        )
+                                                    },
+                                                    label = { Text("Tag #${idx + 2}") },
+                                                    trailingIcon = {
+                                                        IconButton(
+                                                            onClick = { extraEquipmentPickerIndex = idx },
+                                                            modifier = Modifier.testTag("browse_extra_equipment_$idx"),
+                                                        ) {
+                                                            Icon(Icons.Outlined.Search, contentDescription = "Pick additional tag", tint = AppColors.Primary, modifier = Modifier.size(18.dp))
+                                                        }
+                                                    },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(5f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        unfocusedBorderColor = AppColors.Border,
+                                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                    ),
+                                                )
+                                                OutlinedTextField(
+                                                    value = eqRef.name,
+                                                    onValueChange = { extraEquipment[idx] = eqRef.copy(name = it) },
+                                                    label = { Text("الاسم") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(5f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        unfocusedBorderColor = AppColors.Border,
+                                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                    ),
+                                                )
+                                                IconButton(onClick = { extraEquipment.removeAt(idx) }) {
+                                                    Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove equipment", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
+                                                }
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { extraEquipment.add(EquipmentRef(tag = "", name = "")) },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("add_equipment_button"),
+                                        ) {
+                                            Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "إضافة معدة أخرى • Add Equipment",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AppColors.Primary,
+                                            )
+                                        }
                                     }
 
-                                    Spacer(Modifier.height(10.dp))
-                                    FormSectionHeader(
+                                    // Panel 02: Work Category & Details
+                                    AccordionSectionCard(
                                         step = "02",
-                                        title = "Work Category & Details",
+                                        title = "نوع العمل والتفاصيل",
+                                        subtitle = if (detailsText.isNotBlank()) {
+                                            "${selectedWorkType.labelAr} • تم إدخال ${detailsText.length} حرف"
+                                        } else {
+                                            "${selectedWorkType.labelAr} • مطلوب كتابة وصف العمل"
+                                        },
                                         icon = Icons.Outlined.Description,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    ExposedDropdownMenuBox(
-                                        expanded = workTypeDropdownExpanded,
-                                        onExpandedChange = { workTypeDropdownExpanded = !workTypeDropdownExpanded },
+                                        accentColor = selectedWorkType.color,
+                                        isComplete = detailsText.isNotBlank(),
+                                        expanded = activeReportStep == 2,
+                                        onToggle = { activeReportStep = if (activeReportStep == 2) null else 2 },
+                                        testTag = "report_panel_details",
                                     ) {
-                                        OutlinedTextField(
-                                            value = "${selectedWorkType.labelEn} • ${selectedWorkType.labelAr}",
-                                            onValueChange = {},
-                                            readOnly = true,
-                                            leadingIcon = {
-                                                Icon(selectedWorkType.icon, contentDescription = null, tint = selectedWorkType.color, modifier = Modifier.size(19.dp))
-                                            },
-                                            trailingIcon = {
-                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = workTypeDropdownExpanded)
+                                        ExposedDropdownMenuBox(
+                                            expanded = workTypeDropdownExpanded,
+                                            onExpandedChange = { workTypeDropdownExpanded = !workTypeDropdownExpanded },
+                                        ) {
+                                            OutlinedTextField(
+                                                value = "${selectedWorkType.labelEn} • ${selectedWorkType.labelAr}",
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                leadingIcon = {
+                                                    Icon(selectedWorkType.icon, contentDescription = null, tint = selectedWorkType.color, modifier = Modifier.size(19.dp))
+                                                },
+                                                trailingIcon = {
+                                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = workTypeDropdownExpanded)
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                                shape = RoundedCornerShape(12.dp),
+                                                singleLine = true,
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    unfocusedBorderColor = selectedWorkType.color.copy(alpha = 0.4f),
+                                                    focusedBorderColor = selectedWorkType.color,
+                                                    unfocusedContainerColor = selectedWorkType.color.copy(alpha = 0.05f),
+                                                    focusedContainerColor = selectedWorkType.color.copy(alpha = 0.05f),
+                                                ),
+                                            )
+                                            ExposedDropdownMenu(
+                                                expanded = workTypeDropdownExpanded,
+                                                onDismissRequest = { workTypeDropdownExpanded = false },
+                                            ) {
+                                                WorkType.entries.forEach { wt ->
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                Icon(wt.icon, contentDescription = null, tint = wt.color, modifier = Modifier.size(18.dp))
+                                                                Spacer(Modifier.width(8.dp))
+                                                                Text(
+                                                                    "${wt.labelEn} • ${wt.labelAr}",
+                                                                    fontSize = 13.sp,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                        },
+                                                        onClick = {
+                                                            selectedWorkType = wt
+                                                            workTypeDropdownExpanded = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(Modifier.height(10.dp))
+                                        val detailsDir = detectLayoutDirection(detailsText)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "تفاصيل الصيانة • Maintenance Details",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AppColors.TextMuted,
+                                            )
+                                            Spacer(Modifier.weight(1f))
+                                            TagChip(
+                                                text = if (detailsDir == LayoutDirection.Rtl) "RTL" else "LTR",
+                                                color = AppColors.PrimaryLight,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        CompositionLocalProvider(LocalLayoutDirection provides detailsDir) {
+                                            OutlinedTextField(
+                                                value = detailsText,
+                                                onValueChange = { detailsText = it },
+                                                placeholder = { Text("اكتب تفاصيل العمل المنفذ...") },
+                                                minLines = 3,
+                                                maxLines = 6,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("report_details_input"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    unfocusedBorderColor = AppColors.Border,
+                                                    focusedContainerColor = AppColors.SurfaceMuted,
+                                                    unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                ),
+                                            )
+                                        }
+
+                                        Spacer(Modifier.height(10.dp))
+                                        val notesDir = detectLayoutDirection(notesText)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "ملاحظات (اختياري)",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AppColors.WarningText,
+                                            )
+                                            Spacer(Modifier.weight(1f))
+                                            TagChip(
+                                                text = if (notesDir == LayoutDirection.Rtl) "RTL" else "LTR",
+                                                color = AppColors.Accent,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        CompositionLocalProvider(LocalLayoutDirection provides notesDir) {
+                                            OutlinedTextField(
+                                                value = notesText,
+                                                onValueChange = { notesText = it },
+                                                placeholder = { Text("ملاحظات أو توصيات متابعة...") },
+                                                minLines = 2,
+                                                maxLines = 4,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("report_notes_input"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    unfocusedBorderColor = AppColors.WarningBorder.copy(alpha = 0.6f),
+                                                    focusedBorderColor = AppColors.Accent,
+                                                    focusedContainerColor = AppColors.WarningBg.copy(alpha = 0.45f),
+                                                    unfocusedContainerColor = AppColors.WarningBg.copy(alpha = 0.35f),
+                                                ),
+                                            )
+                                        }
+                                    }
+
+                                    // Panel 03: Attachments & Spare Parts
+                                    AccordionSectionCard(
+                                        step = "03",
+                                        title = "المرفقات وقطع الغيار",
+                                        subtitle = if (attachments.isEmpty() && partsCount == 0) {
+                                            "اختياري — صور أو ملفات أو قطع مستبدلة"
+                                        } else {
+                                            "${attachments.size} مرفق • $partsCount قطعة غيار"
+                                        },
+                                        icon = Icons.Outlined.Build,
+                                        accentColor = AppColors.InfoTeal,
+                                        badgeText = if (attachments.size + partsCount > 0) "${attachments.size + partsCount}" else null,
+                                        isComplete = attachments.isNotEmpty() || partsCount > 0,
+                                        expanded = activeReportStep == 3,
+                                        onToggle = { activeReportStep = if (activeReportStep == 3) null else 3 },
+                                        testTag = "report_panel_attachments",
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                attachmentLauncher.launch(
+                                                    arrayOf(
+                                                        "image/*",
+                                                        "application/pdf",
+                                                        "application/vnd.ms-excel",
+                                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                        "application/msword",
+                                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                                    ),
+                                                )
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                                .height(48.dp)
+                                                .testTag("add_attachments_button"),
                                             shape = RoundedCornerShape(12.dp),
-                                            singleLine = true,
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                unfocusedBorderColor = selectedWorkType.color.copy(alpha = 0.4f),
-                                                focusedBorderColor = selectedWorkType.color,
-                                                unfocusedContainerColor = selectedWorkType.color.copy(alpha = 0.05f),
-                                                focusedContainerColor = selectedWorkType.color.copy(alpha = 0.05f),
-                                            ),
-                                        )
-                                        ExposedDropdownMenu(
-                                            expanded = workTypeDropdownExpanded,
-                                            onDismissRequest = { workTypeDropdownExpanded = false },
+                                            border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.3f)),
                                         ) {
-                                            WorkType.entries.forEach { wt ->
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            Icon(wt.icon, contentDescription = null, tint = wt.color, modifier = Modifier.size(18.dp))
-                                                            Spacer(Modifier.width(8.dp))
+                                            Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                "إرفاق ملفات (${attachments.size}) — صور / PDF / Excel / Word",
+                                                fontSize = 11.5.sp,
+                                                color = AppColors.Primary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        attachments.forEachIndexed { idx, path ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 6.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(AppColors.SurfaceMuted)
+                                                    .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                                    .padding(start = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(Icons.Outlined.InsertDriveFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.Primary)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = File(path).name,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                IconButton(onClick = { attachments.removeAt(idx) }) {
+                                                    Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", tint = AppColors.ErrorText, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        spareParts.forEachIndexed { idx, value ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = value,
+                                                    onValueChange = { spareParts[idx] = it },
+                                                    label = { Text("قطعة غيار ${idx + 1}") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        unfocusedBorderColor = AppColors.Border,
+                                                        focusedContainerColor = AppColors.SurfaceMuted,
+                                                        unfocusedContainerColor = AppColors.SurfaceMuted,
+                                                    ),
+                                                )
+                                                if (spareParts.size > 1) {
+                                                    IconButton(onClick = { spareParts.removeAt(idx) }) {
+                                                        Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove part", tint = AppColors.ErrorText)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { if (spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS) spareParts.add("") },
+                                            enabled = spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS,
+                                            modifier = Modifier.height(48.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("إضافة قطعة غيار أخرى", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    // Panel 04: Assigned Team
+                                    AccordionSectionCard(
+                                        step = "04",
+                                        title = "القائمون على العمل",
+                                        subtitle = if (matchedCrew > 0) {
+                                            "$matchedCrew من ${staffRows.size} فني محدد"
+                                        } else {
+                                            "اضغط لإضافة كود أو اختيار الفنيين (حتى ${MaintenanceRepository.MAX_TECHS_PER_REPORT})"
+                                        },
+                                        icon = Icons.Outlined.Groups,
+                                        accentColor = AppColors.Accent,
+                                        badgeText = "$matchedCrew/${MaintenanceRepository.MAX_TECHS_PER_REPORT}",
+                                        isComplete = matchedCrew > 0,
+                                        expanded = activeReportStep == 4,
+                                        onToggle = { activeReportStep = if (activeReportStep == 4) null else 4 },
+                                        testTag = "report_panel_team",
+                                    ) {
+                                        staffRows.forEachIndexed { idx, row ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(AppColors.SurfaceMuted)
+                                                    .border(
+                                                        1.dp,
+                                                        when {
+                                                            row.matchedEmployee != null -> AppColors.SuccessBorder.copy(alpha = 0.55f)
+                                                            row.notFound -> AppColors.ErrorBorder
+                                                            else -> AppColors.BorderSubtle
+                                                        },
+                                                        RoundedCornerShape(12.dp),
+                                                    )
+                                                    .padding(10.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    OutlinedTextField(
+                                                        value = row.code,
+                                                        onValueChange = { valStr ->
+                                                            row.code = valStr
+                                                            val emp = findEmployee(valStr)
+                                                            row.matchedEmployee = emp
+                                                            row.notFound = valStr.isNotBlank() && emp == null
+                                                        },
+                                                        label = { Text("كود #${idx + 1}") },
+                                                        singleLine = true,
+                                                        modifier = Modifier.width(102.dp),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        colors = OutlinedTextFieldDefaults.colors(
+                                                            focusedContainerColor = AppColors.Surface,
+                                                            unfocusedContainerColor = AppColors.Surface,
+                                                        ),
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(
+                                                                when {
+                                                                    row.matchedEmployee != null -> AppColors.SuccessBg
+                                                                    row.notFound -> AppColors.ErrorBg
+                                                                    else -> AppColors.Surface
+                                                                },
+                                                            )
+                                                            .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
                                                             Text(
-                                                                "${wt.labelEn} • ${wt.labelAr}",
-                                                                fontSize = 13.sp,
+                                                                text = row.matchedEmployee?.name ?: if (row.notFound) "الكود غير موجود" else "أدخل الكود أو اختر",
+                                                                fontSize = 12.5.sp,
+                                                                fontWeight = if (row.matchedEmployee != null) FontWeight.Bold else FontWeight.Medium,
+                                                                color = when {
+                                                                    row.matchedEmployee != null -> AppColors.SuccessText
+                                                                    row.notFound -> AppColors.ErrorText
+                                                                    else -> AppColors.TextMuted
+                                                                },
                                                                 maxLines = 1,
                                                                 overflow = TextOverflow.Ellipsis,
                                                             )
+                                                            row.matchedEmployee?.jobTitle?.takeIf { it.isNotBlank() }?.let { jt ->
+                                                                Text(jt, fontSize = 10.5.sp, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            }
                                                         }
-                                                    },
-                                                    onClick = {
-                                                        selectedWorkType = wt
-                                                        workTypeDropdownExpanded = false
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(10.dp))
-                                    val detailsDir = detectLayoutDirection(detailsText)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Maintenance details",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = AppColors.TextMuted,
-                                        )
-                                        Spacer(Modifier.weight(1f))
-                                        TagChip(
-                                            text = if (detailsDir == LayoutDirection.Rtl) "RTL" else "LTR",
-                                            color = AppColors.PrimaryLight,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    CompositionLocalProvider(LocalLayoutDirection provides detailsDir) {
-                                        OutlinedTextField(
-                                            value = detailsText,
-                                            onValueChange = { detailsText = it },
-                                            placeholder = { Text("Write maintenance work details...") },
-                                            minLines = 3,
-                                            maxLines = 6,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("report_details_input"),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                unfocusedBorderColor = AppColors.Border,
-                                                focusedContainerColor = AppColors.SurfaceMuted,
-                                                unfocusedContainerColor = AppColors.SurfaceMuted,
-                                            ),
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(10.dp))
-                                    val notesDir = detectLayoutDirection(notesText)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Notes • ملاحظات (اختياري)",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = AppColors.WarningText,
-                                        )
-                                        Spacer(Modifier.weight(1f))
-                                        TagChip(
-                                            text = if (notesDir == LayoutDirection.Rtl) "RTL" else "LTR",
-                                            color = AppColors.Accent,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    CompositionLocalProvider(LocalLayoutDirection provides notesDir) {
-                                        OutlinedTextField(
-                                            value = notesText,
-                                            onValueChange = { notesText = it },
-                                            placeholder = { Text("Add optional notes, remarks, or follow-up actions...") },
-                                            minLines = 2,
-                                            maxLines = 4,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("report_notes_input"),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                unfocusedBorderColor = AppColors.WarningBorder.copy(alpha = 0.6f),
-                                                focusedBorderColor = AppColors.Accent,
-                                                focusedContainerColor = AppColors.WarningBg.copy(alpha = 0.45f),
-                                                unfocusedContainerColor = AppColors.WarningBg.copy(alpha = 0.35f),
-                                            ),
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(16.dp))
-                                    FormSectionHeader(
-                                        step = "03",
-                                        title = "Attachments & Spare Parts",
-                                        icon = Icons.Outlined.Build,
-                                        trailing = {
-                                            TextButton(
-                                                onClick = { if (spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS) spareParts.add("") },
-                                                enabled = spareParts.size < MaintenanceRepository.MAX_SPARE_PARTS,
-                                            ) {
-                                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(3.dp))
-                                                Text("Add Part", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        },
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            attachmentLauncher.launch(
-                                                arrayOf(
-                                                    "image/*",
-                                                    "application/pdf",
-                                                    "application/vnd.ms-excel",
-                                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                                    "application/msword",
-                                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                                ),
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("add_attachments_button"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.3f)),
-                                    ) {
-                                        Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            "Attach files (${attachments.size}) — Photos / PDF / Excel / Word",
-                                            fontSize = 12.sp,
-                                            color = AppColors.Primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                    attachments.forEachIndexed { idx, path ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 6.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(AppColors.SurfaceMuted)
-                                                .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                                .padding(start = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(Icons.Outlined.InsertDriveFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.Primary)
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = File(path).name,
-                                                fontSize = 11.5.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            IconButton(onClick = { attachments.removeAt(idx) }) {
-                                                Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", tint = AppColors.ErrorText, modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    spareParts.forEachIndexed { idx, value ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(bottom = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            OutlinedTextField(
-                                                value = value,
-                                                onValueChange = { spareParts[idx] = it },
-                                                label = { Text("Spare part ${idx + 1}") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    unfocusedBorderColor = AppColors.Border,
-                                                    focusedContainerColor = AppColors.SurfaceMuted,
-                                                    unfocusedContainerColor = AppColors.SurfaceMuted,
-                                                ),
-                                            )
-                                            if (spareParts.size > 1) {
-                                                IconButton(onClick = { spareParts.removeAt(idx) }) {
-                                                    Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove part", tint = AppColors.ErrorText)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(14.dp))
-                                    FormSectionHeader(
-                                        step = "04",
-                                        title = "القائمين على العمل • Assigned Team (${staffRows.size}/${MaintenanceRepository.MAX_TECHS_PER_REPORT})",
-                                        icon = Icons.Outlined.Groups,
-                                        trailing = {
-                                            TextButton(
-                                                onClick = {
-                                                    if (staffRows.size < MaintenanceRepository.MAX_TECHS_PER_REPORT) {
-                                                        staffRows.add(StaffDraftRow())
-                                                    } else {
-                                                        FeedbackHelper.playErrorSoundAndHaptic(context)
-                                                        scope.launch { snackbarHostState.showSnackbar("Maximum 6 maintenance staff signatures per report.") }
-                                                    }
-                                                },
-                                                modifier = Modifier.testTag("add_staff_row_button"),
-                                            ) {
-                                                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Add Crew", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        },
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-
-                                    staffRows.forEachIndexed { idx, row ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(AppColors.SurfaceMuted)
-                                                .border(
-                                                    1.dp,
-                                                    when {
-                                                        row.matchedEmployee != null -> AppColors.SuccessBorder.copy(alpha = 0.55f)
-                                                        row.notFound -> AppColors.ErrorBorder
-                                                        else -> AppColors.BorderSubtle
-                                                    },
-                                                    RoundedCornerShape(12.dp),
-                                                )
-                                                .padding(10.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                OutlinedTextField(
-                                                    value = row.code,
-                                                    onValueChange = { valStr ->
-                                                        row.code = valStr
-                                                        val emp = findEmployee(valStr)
-                                                        row.matchedEmployee = emp
-                                                        row.notFound = valStr.isNotBlank() && emp == null
-                                                    },
-                                                    label = { Text("Code #${idx + 1}") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.width(106.dp),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    colors = OutlinedTextFieldDefaults.colors(
-                                                        focusedContainerColor = AppColors.Surface,
-                                                        unfocusedContainerColor = AppColors.Surface,
-                                                    ),
-                                                )
-                                                Row(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(
-                                                            when {
-                                                                row.matchedEmployee != null -> AppColors.SuccessBg
-                                                                row.notFound -> AppColors.ErrorBg
-                                                                else -> AppColors.Surface
-                                                            },
-                                                        )
-                                                        .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = row.matchedEmployee?.name ?: if (row.notFound) "Code not found" else "Enter code or pick",
-                                                            fontSize = 12.5.sp,
-                                                            fontWeight = if (row.matchedEmployee != null) FontWeight.Bold else FontWeight.Medium,
-                                                            color = when {
-                                                                row.matchedEmployee != null -> AppColors.SuccessText
-                                                                row.notFound -> AppColors.ErrorText
-                                                                else -> AppColors.TextMuted
-                                                            },
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                        row.matchedEmployee?.jobTitle?.takeIf { it.isNotBlank() }?.let { jt ->
-                                                            Text(jt, fontSize = 10.5.sp, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        IconButton(
+                                                            onClick = { staffPickerIndex = idx },
+                                                            modifier = Modifier.testTag("pick_employee_button_$idx"),
+                                                        ) {
+                                                            Icon(Icons.Outlined.Badge, contentDescription = "Pick employee", tint = AppColors.Primary, modifier = Modifier.size(20.dp))
                                                         }
                                                     }
-                                                    IconButton(
-                                                        onClick = { staffPickerIndex = idx },
-                                                        modifier = Modifier.testTag("pick_employee_button_$idx"),
-                                                    ) {
-                                                        Icon(Icons.Outlined.Badge, contentDescription = "Pick employee", tint = AppColors.Primary, modifier = Modifier.size(20.dp))
-                                                    }
-                                                }
-                                                if (staffRows.size > 1) {
-                                                    IconButton(onClick = { staffRows.removeAt(idx) }) {
-                                                        Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove staff", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
+                                                    if (staffRows.size > 1) {
+                                                        IconButton(onClick = { staffRows.removeAt(idx) }) {
+                                                            Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Remove staff", tint = AppColors.ErrorText, modifier = Modifier.size(20.dp))
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
+                                        TextButton(
+                                            onClick = {
+                                                if (staffRows.size < MaintenanceRepository.MAX_TECHS_PER_REPORT) {
+                                                    staffRows.add(StaffDraftRow())
+                                                } else {
+                                                    FeedbackHelper.playErrorSoundAndHaptic(context)
+                                                    scope.launch { snackbarHostState.showSnackbar("الحد الأقصى 6 فنيين في التقرير الواحد.") }
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("add_staff_row_button"),
+                                        ) {
+                                            Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("إضافة فني آخر", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
 
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(4.dp))
                                     Button(
                                         onClick = { saveReport() },
                                         enabled = !saving,
@@ -1222,9 +1322,9 @@ fun DailyReportsScreen(
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = if (editingReportId != null) "Update Maintenance Report" else "Save & Archive Report",
+                                            text = if (editingReportId != null) "تحديث التقرير • Update Report" else "حفظ وأرشفة التقرير • Save",
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 14.5.sp,
+                                            fontSize = 14.sp,
                                         )
                                     }
                                 }

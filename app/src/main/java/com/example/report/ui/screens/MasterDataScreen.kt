@@ -28,15 +28,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -76,6 +79,7 @@ import com.example.report.data.model.WorkCategory
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.ExcelImportService
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.FeedbackHelper
 import com.example.report.ui.components.PdfActionsSheet
@@ -110,6 +114,8 @@ fun MasterDataScreen(
     var totalReports by remember { mutableIntStateOf(0) }
     var categories by remember { mutableStateOf<List<WorkCategory>>(emptyList()) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupPanelExpanded by remember { mutableStateOf(false) }
 
     var empDialogState by remember { mutableStateOf<Pair<Boolean, Employee?>>(false to null) }
     var eqDialogState by remember { mutableStateOf<Pair<Boolean, EquipmentItem?>>(false to null) }
@@ -182,35 +188,76 @@ fun MasterDataScreen(
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            backupBusy = true
             try {
-                val raw = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                }
-                val res = repository.restoreBackupJson(raw)
+                val summary = repository.restoreFullBackupFromUri(uri)
                 onMasterDataUpdated()
                 loadMeta()
-                snackbarHostState.showSnackbar("Restored ${res.reports} reports, ${res.employees} staff, ${res.equipment} tags.")
+                snackbarHostState.showSnackbar(summary.toArabicSummary())
             } catch (e: Exception) {
                 FeedbackHelper.playErrorSoundAndHaptic(context)
-                snackbarHostState.showSnackbar("Invalid backup file: ${e.message}")
+                snackbarHostState.showSnackbar("فشلت الاستعادة: ${e.message}")
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    val saveZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            backupBusy = true
+            try {
+                repository.saveFullBackupZipToUri(uri)
+                snackbarHostState.showSnackbar("تم حفظ النسخة الاحتياطية الكاملة (ZIP) بنجاح.")
+            } catch (e: Exception) {
+                FeedbackHelper.playErrorSoundAndHaptic(context)
+                snackbarHostState.showSnackbar("تعذر حفظ ملف ZIP: ${e.message}")
+            } finally {
+                backupBusy = false
             }
         }
     }
 
     fun exportBackup() {
+        if (backupBusy) return
         scope.launch {
+            backupBusy = true
             try {
-                val jsonStr = repository.exportBackupJson()
+                val outFile = repository.createFullBackupZipFile()
                 val stamp = MaintenanceRepository.todayKey()
-                val outFile = withContext(Dispatchers.IO) {
-                    File(context.cacheDir, "CementMaintBackup_$stamp.json").apply { writeText(jsonStr) }
-                }
-                pdfService.shareFileGeneric(outFile, "application/json", "Cement Maint Log Backup ($stamp)", "Cement Maint Log Backup ($stamp)")
+                pdfService.shareFileGeneric(
+                    file = outFile,
+                    mimeType = "application/zip",
+                    message = "نسخة احتياطية كاملة لتطبيق REPORT ($stamp)",
+                    subject = "REPORT Full Backup ($stamp)",
+                )
             } catch (e: Exception) {
                 FeedbackHelper.playErrorSoundAndHaptic(context)
-                snackbarHostState.showSnackbar("Backup failed: ${e.message}")
+                snackbarHostState.showSnackbar("فشل إنشاء ملف ZIP: ${e.message}")
+            } finally {
+                backupBusy = false
             }
         }
+    }
+
+    fun saveBackupToDevice() {
+        if (backupBusy) return
+        val stamp = MaintenanceRepository.todayKey()
+        saveZipLauncher.launch("REPORT_FullBackup_$stamp.zip")
+    }
+
+    fun launchRestore() {
+        if (backupBusy) return
+        restoreBackupLauncher.launch(
+            arrayOf(
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/json",
+                "application/octet-stream",
+                "*/*",
+            ),
+        )
     }
 
     val subTabs = listOf(
@@ -266,16 +313,21 @@ fun MasterDataScreen(
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("Export JSON Backup") },
-                                leadingIcon = { Icon(Icons.Outlined.Backup, contentDescription = null) },
+                                text = { Text("Share Full ZIP Backup") },
+                                leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                                 onClick = { menuExpanded = false; exportBackup() },
                             )
                             DropdownMenuItem(
-                                text = { Text("Restore JSON Backup") },
+                                text = { Text("Save Full ZIP Backup") },
+                                leadingIcon = { Icon(Icons.Outlined.SaveAlt, contentDescription = null) },
+                                onClick = { menuExpanded = false; saveBackupToDevice() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Restore Backup (ZIP / JSON)") },
                                 leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
-                                    restoreBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                                    launchRestore()
                                 },
                             )
                         }
@@ -328,6 +380,88 @@ fun MasterDataScreen(
                     .fillMaxSize()
                     .widthIn(max = 760.dp),
             ) {
+                // On-Demand Animated Full ZIP Backup & Restore Panel
+                AccordionSectionCard(
+                    title = "نسخة احتياطية كاملة (ZIP)",
+                    subtitle = if (backupBusy) "جاري المعالجة..." else "اضغط للمشاركة أو الحفظ أو الاستعادة بدون خدمات جوجل",
+                    icon = Icons.Outlined.FolderZip,
+                    accentColor = AppColors.Primary,
+                    badgeText = if (backupBusy) "..." else "ZIP",
+                    expanded = backupPanelExpanded || backupBusy,
+                    onToggle = { if (!backupBusy) backupPanelExpanded = !backupPanelExpanded },
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 2.dp),
+                    testTag = "master_backup_accordion",
+                ) {
+                    Text(
+                        text = "تشمل كل الجداول والتقارير والصور وجهات الاتصال ومؤشرات Flow وتستعاد بعد التحديث أو إعادة التثبيت.",
+                        fontSize = 11.sp,
+                        color = AppColors.TextMuted,
+                        lineHeight = 15.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (backupBusy) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = AppColors.Primary)
+                            Spacer(Modifier.width(10.dp))
+                            Text("جاري إنشاء أو استعادة النسخة الاحتياطية...", fontSize = 12.sp, color = AppColors.Primary)
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { exportBackup() },
+                                enabled = !backupBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("share_full_zip_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("مشاركة", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { saveBackupToDevice() },
+                                enabled = !backupBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("save_full_zip_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.4f)),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Icon(Icons.Outlined.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.Primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text("حفظ", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { launchRestore() },
+                                enabled = !backupBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("restore_full_zip_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AppColors.Border),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.TextDark)
+                                Spacer(Modifier.width(4.dp))
+                                Text("استعادة", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppColors.TextDark, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+
                 when (selectedSubTab) {
                     0 -> {
                         val filtered = remember(employees, empQuery) {

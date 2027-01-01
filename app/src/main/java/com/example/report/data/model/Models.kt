@@ -595,6 +595,47 @@ data class HomeAlertItem(
     val severity: AlertSeverity,
 )
 
+// ---------- Team Contact Hierarchy Tree (تواصل بي) ----------
+enum class ContactRole(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String,
+    val level: Int,
+    val colorHex: Long,
+) {
+    MANAGER("MANAGER", "مدير", "Manager", 0, 0xFF0F2942),
+    DEPARTMENT_HEAD("DEPT_HEAD", "رئيس قسم", "Department Head", 1, 0xFF0F766E),
+    SUPERVISOR_1("SUPERVISOR_1", "مشرف أول", "Senior Supervisor", 2, 0xFF0369A1),
+    SUPERVISOR_2("SUPERVISOR_2", "مشرف ثاني", "Supervisor II", 3, 0xFF4338CA),
+    AREA_RESPONSIBLE("AREA_LEAD", "مسؤول منطقة", "Area In-Charge", 4, 0xFFB45309),
+    ENGINEER("ENGINEER", "مهندس", "Engineer", 5, 0xFF7C3AED),
+    TECHNICIAN("TECHNICIAN", "فني", "Technician", 6, 0xFF15803D);
+
+    val color: Color get() = Color(colorHex)
+
+    companion object {
+        fun fromKey(key: String): ContactRole =
+            entries.firstOrNull {
+                it.key.equals(key, ignoreCase = true) ||
+                    it.labelAr == key.trim() ||
+                    it.labelEn.equals(key, ignoreCase = true)
+            } ?: TECHNICIAN
+    }
+}
+
+data class ContactMember(
+    val id: Long = 0L,
+    val name: String,
+    val phone: String = "",
+    val role: ContactRole = ContactRole.TECHNICIAN,
+    val parentId: Long? = null,
+    val department: String = "",
+    val photoPath: String = "",
+    val notes: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
 private val ARABIC_REGEX =
     Regex("[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
 

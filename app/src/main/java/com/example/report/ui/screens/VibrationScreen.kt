@@ -74,6 +74,7 @@ import com.example.report.data.model.VibrationThresholds
 import com.example.report.data.model.VibrationZone
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.CircularGauge
 import com.example.report.ui.components.EmptyStateCard
@@ -103,6 +104,7 @@ fun VibrationScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var saveShakeKey by remember { mutableIntStateOf(0) }
+    var activeVibStep by remember { mutableStateOf<Int?>(1) }
 
     var tagInput by remember { mutableStateOf("") }
     var equipmentName by remember { mutableStateOf("") }
@@ -366,18 +368,24 @@ fun VibrationScreen(
                     }
                 }
 
-                // Step 1: Equipment Selection
+                // Step 1: Equipment Selection (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.Primary) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "01",
-                                title = "EQUIPMENT SELECTION",
-                                icon = Icons.Outlined.Search,
-                            )
+                    AccordionSectionCard(
+                        step = "01",
+                        title = "اختيار المعدة • Equipment",
+                        subtitle = if (tagInput.isNotBlank()) {
+                            selectedEquipment?.let { "${it.tag} • ${it.description}" } ?: "$tagInput ${if (equipmentName.isNotBlank()) "• $equipmentName" else ""}".trim()
+                        } else {
+                            "اضغط لاختيار معدة من القاعدة أو إدخال تاج"
+                        },
+                        icon = Icons.Outlined.Search,
+                        accentColor = AppColors.Primary,
+                        isComplete = tagInput.isNotBlank(),
+                        expanded = activeVibStep == 1,
+                        onToggle = { activeVibStep = if (activeVibStep == 1) null else 1 },
+                        testTag = "vib_panel_equipment",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = tagInput,
                                 onValueChange = { q ->
@@ -463,18 +471,21 @@ fun VibrationScreen(
                     }
                 }
 
-                // Step 2: ISO 20816-3 Standard Configuration
+                // Step 2: ISO 20816-3 Standard Configuration (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.Accent) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "02",
-                                title = "ISO 20816-3 CLASSIFICATION",
-                                icon = Icons.Outlined.Tune,
-                            )
+                    AccordionSectionCard(
+                        step = "02",
+                        title = "تصنيف ISO 20816-3",
+                        subtitle = "${machineGroup.titleEn} • ${if (isFlexible) "Flexible" else "Rigid"} • حد طبيعي ≤ $normalVelMax mm/s",
+                        icon = Icons.Outlined.Tune,
+                        accentColor = AppColors.Accent,
+                        badgeText = "≤ $normalVelMax",
+                        isComplete = true,
+                        expanded = activeVibStep == 2,
+                        onToggle = { activeVibStep = if (activeVibStep == 2) null else 2 },
+                        testTag = "vib_panel_iso",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 IsoMachineGroup.entries.forEach { grp ->
                                     val selected = grp == machineGroup
@@ -536,7 +547,6 @@ fun VibrationScreen(
                                 )
                             }
 
-                            // Threshold guide bar
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -554,18 +564,25 @@ fun VibrationScreen(
                     }
                 }
 
-                // Step 3: Live Readings Entry
+                // Step 3: Live Readings Entry (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = bannerColor) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "03",
-                                title = "VIBRATION READINGS",
-                                icon = Icons.Outlined.Speed,
-                            )
+                    AccordionSectionCard(
+                        step = "03",
+                        title = "قراءات الاهتزاز • Readings",
+                        subtitle = if (hasAnyReading) {
+                            "التقييم الحالي: ${overallZone.labelEn} — اضغط للتعديل"
+                        } else {
+                            "اضغط لإدخال السرعة / التسارع / الإزاحة والحرارة"
+                        },
+                        icon = Icons.Outlined.Speed,
+                        accentColor = bannerColor,
+                        badgeText = if (hasAnyReading) overallZone.key else null,
+                        isComplete = hasAnyReading,
+                        expanded = activeVibStep == 3,
+                        onToggle = { activeVibStep = if (activeVibStep == 3) null else 3 },
+                        testTag = "vib_panel_readings",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                             // Velocity tri-axial section (DE & NDE: Vertical / Horizontal / Axial)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -699,84 +716,90 @@ fun VibrationScreen(
                                     unfocusedBorderColor = AppColors.Border,
                                 ),
                             )
-
-                            Button(
-                                onClick = {
-                                    val tag = tagInput.trim()
-                                    if (tag.isEmpty()) {
-                                        saveShakeKey++
-                                        FeedbackHelper.playErrorSoundAndHaptic(context)
-                                        scope.launch { snackbarHostState.showSnackbar("Please select or enter an equipment tag.") }
-                                        return@Button
-                                    }
-                                    if (!hasAnyReading) {
-                                        saveShakeKey++
-                                        FeedbackHelper.playErrorSoundAndHaptic(context)
-                                        scope.launch { snackbarHostState.showSnackbar("Enter at least one vibration reading.") }
-                                        return@Button
-                                    }
-                                    scope.launch {
-                                        repository.saveVibrationRecord(
-                                            VibrationRecord(
-                                                equipmentTag = tag,
-                                                equipmentName = equipmentName.trim().ifBlank { selectedEquipment?.description.orEmpty() },
-                                                recordedDate = MaintenanceRepository.todayKey(),
-                                                recordedAt = MaintenanceRepository.nowShort(),
-                                                machineGroup = machineGroup,
-                                                isFlexibleFoundation = isFlexible,
-                                                velocityDeMms = maxVelDe ?: 0.0,
-                                                velocityNdeMms = maxVelNde ?: 0.0,
-                                                velDeV = velDeV ?: 0.0,
-                                                velDeH = velDeH ?: 0.0,
-                                                velDeA = velDeA ?: 0.0,
-                                                velNdeV = velNdeV ?: 0.0,
-                                                velNdeH = velNdeH ?: 0.0,
-                                                velNdeA = velNdeA ?: 0.0,
-                                                accelerationDeG = maxAccDe ?: 0.0,
-                                                accelerationNdeG = maxAccNde ?: 0.0,
-                                                accDeV = accDeV ?: 0.0,
-                                                accDeH = accDeH ?: 0.0,
-                                                accDeA = accDeA ?: 0.0,
-                                                accNdeV = accNdeV ?: 0.0,
-                                                accNdeH = accNdeH ?: 0.0,
-                                                accNdeA = accNdeA ?: 0.0,
-                                                displacementUm = disp ?: 0.0,
-                                                bearingTempC = tempText.trim(),
-                                                overallZone = overallZone,
-                                                notes = notesText.trim(),
-                                            ),
-                                        )
-                                        velDeVText = ""; velDeHText = ""; velDeAText = ""
-                                        velNdeVText = ""; velNdeHText = ""; velNdeAText = ""
-                                        accDeVText = ""; accDeHText = ""; accDeAText = ""
-                                        accNdeVText = ""; accNdeHText = ""; accNdeAText = ""
-                                        dispText = ""
-                                        tempText = ""
-                                        notesText = ""
-                                        loadHistory()
-                                        FeedbackHelper.playSuccessChime()
-                                        snackbarHostState.showSnackbar("Vibration record saved (${overallZone.labelEn}).")
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .errorShake(saveShakeKey)
-                                    .testTag("save_vibration_button"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (hasAnyReading) overallZone.color else AppColors.Primary,
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (hasAnyReading) "Save Reading • ${overallZone.key}" else "Save Vibration Reading",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                )
-                            }
                         }
+                    }
+                }
+
+                // Primary Save Button (Always Accessible)
+                item {
+                    Button(
+                        onClick = {
+                            val tag = tagInput.trim()
+                            if (tag.isEmpty()) {
+                                saveShakeKey++
+                                activeVibStep = 1
+                                FeedbackHelper.playErrorSoundAndHaptic(context)
+                                scope.launch { snackbarHostState.showSnackbar("الرجاء اختيار أو إدخال رقم تاج المعدة.") }
+                                return@Button
+                            }
+                            if (!hasAnyReading) {
+                                saveShakeKey++
+                                activeVibStep = 3
+                                FeedbackHelper.playErrorSoundAndHaptic(context)
+                                scope.launch { snackbarHostState.showSnackbar("أدخل قراءة اهتزاز واحدة على الأقل.") }
+                                return@Button
+                            }
+                            scope.launch {
+                                repository.saveVibrationRecord(
+                                    VibrationRecord(
+                                        equipmentTag = tag,
+                                        equipmentName = equipmentName.trim().ifBlank { selectedEquipment?.description.orEmpty() },
+                                        recordedDate = MaintenanceRepository.todayKey(),
+                                        recordedAt = MaintenanceRepository.nowShort(),
+                                        machineGroup = machineGroup,
+                                        isFlexibleFoundation = isFlexible,
+                                        velocityDeMms = maxVelDe ?: 0.0,
+                                        velocityNdeMms = maxVelNde ?: 0.0,
+                                        velDeV = velDeV ?: 0.0,
+                                        velDeH = velDeH ?: 0.0,
+                                        velDeA = velDeA ?: 0.0,
+                                        velNdeV = velNdeV ?: 0.0,
+                                        velNdeH = velNdeH ?: 0.0,
+                                        velNdeA = velNdeA ?: 0.0,
+                                        accelerationDeG = maxAccDe ?: 0.0,
+                                        accelerationNdeG = maxAccNde ?: 0.0,
+                                        accDeV = accDeV ?: 0.0,
+                                        accDeH = accDeH ?: 0.0,
+                                        accDeA = accDeA ?: 0.0,
+                                        accNdeV = accNdeV ?: 0.0,
+                                        accNdeH = accNdeH ?: 0.0,
+                                        accNdeA = accNdeA ?: 0.0,
+                                        displacementUm = disp ?: 0.0,
+                                        bearingTempC = tempText.trim(),
+                                        overallZone = overallZone,
+                                        notes = notesText.trim(),
+                                    ),
+                                )
+                                velDeVText = ""; velDeHText = ""; velDeAText = ""
+                                velNdeVText = ""; velNdeHText = ""; velNdeAText = ""
+                                accDeVText = ""; accDeHText = ""; accDeAText = ""
+                                accNdeVText = ""; accNdeHText = ""; accNdeAText = ""
+                                dispText = ""
+                                tempText = ""
+                                notesText = ""
+                                activeVibStep = null
+                                loadHistory()
+                                FeedbackHelper.playSuccessChime()
+                                snackbarHostState.showSnackbar("تم حفظ قراءة الاهتزاز (${overallZone.labelEn}).")
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .errorShake(saveShakeKey)
+                            .testTag("save_vibration_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (hasAnyReading) overallZone.color else AppColors.Primary,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (hasAnyReading) "حفظ القراءة • ${overallZone.key}" else "حفظ قراءة الاهتزاز • Save Reading",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                        )
                     }
                 }
 

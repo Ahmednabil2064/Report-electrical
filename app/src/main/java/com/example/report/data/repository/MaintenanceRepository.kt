@@ -1,9 +1,11 @@
 package com.example.report.data.repository
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.withTransaction
 import com.example.report.data.db.AppDatabase
 import com.example.report.data.db.AttendanceEntity
+import com.example.report.data.db.ContactMemberEntity
 import com.example.report.data.db.EmployeeEntity
 import com.example.report.data.db.EquipmentEntity
 import com.example.report.data.db.EvaluationEntity
@@ -17,6 +19,8 @@ import com.example.report.data.db.ThermalInspectionEntity
 import com.example.report.data.db.VibrationRecordEntity
 import com.example.report.data.db.WorkCategoryEntity
 import com.example.report.data.model.AttendanceRecord
+import com.example.report.data.model.ContactMember
+import com.example.report.data.model.ContactRole
 import com.example.report.data.model.Employee
 import com.example.report.data.model.EmployeeEvaluation
 import com.example.report.data.model.EquipmentItem
@@ -38,6 +42,9 @@ import com.example.report.data.model.VibrationRecord
 import com.example.report.data.model.VibrationZone
 import com.example.report.data.model.WorkCategory
 import com.example.report.data.model.WorkType
+import com.example.report.data.service.FullRestoreSummary
+import com.example.report.data.service.FullZipBackupManager
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -1320,6 +1327,62 @@ class MaintenanceRepository(
         bearingDe = bearingDe,
         bearingNde = bearingNde,
         linkedTags = decodeStringList(linkedTags),
+        notes = notes,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+
+    // ---------- Full Offline ZIP Backup & Restore ----------
+    suspend fun createFullBackupZipFile(): File =
+        FullZipBackupManager.createBackupZipFile(context, db)
+
+    suspend fun saveFullBackupZipToUri(uri: Uri) =
+        FullZipBackupManager.writeBackupZipToUri(context, db, uri)
+
+    suspend fun restoreFullBackupFromUri(uri: Uri): FullRestoreSummary =
+        FullZipBackupManager.restoreFromUri(context, db, this, uri)
+
+    // ---------- Team Contact Tree (تواصل بي) ----------
+    suspend fun getAllContacts(): List<ContactMember> = withContext(Dispatchers.IO) {
+        db.contactMemberDao().getAll()
+            .map { it.toModel() }
+            .sortedWith(compareBy<ContactMember> { it.role.level }.thenBy { it.name.lowercase(Locale.ROOT) })
+    }
+
+    suspend fun saveContact(member: ContactMember): Long = withContext(Dispatchers.IO) {
+        val now = nowIso()
+        val safeParentId = member.parentId?.takeIf { it != member.id }
+        db.contactMemberDao().upsert(
+            ContactMemberEntity(
+                id = member.id,
+                name = member.name.trim(),
+                phone = member.phone.trim(),
+                role = member.role.key,
+                parentId = safeParentId,
+                department = member.department.trim(),
+                photoPath = member.photoPath.trim(),
+                notes = member.notes.trim(),
+                createdAt = member.createdAt.ifBlank { now },
+                updatedAt = now,
+            ),
+        )
+    }
+
+    suspend fun deleteContact(id: Long) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            db.contactMemberDao().clearChildrenParent(id)
+            db.contactMemberDao().deleteById(id)
+        }
+    }
+
+    private fun ContactMemberEntity.toModel() = ContactMember(
+        id = id,
+        name = name,
+        phone = phone,
+        role = ContactRole.fromKey(role),
+        parentId = parentId,
+        department = department,
+        photoPath = photoPath,
         notes = notes,
         createdAt = createdAt,
         updatedAt = updatedAt,

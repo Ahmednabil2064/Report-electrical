@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ContactPhone
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -110,6 +111,7 @@ private data class DashboardSnapshot(
     val thermalAlertCount: Int = 0,
     val thermalTotalCount: Int = 0,
     val motorMapCount: Int = 0,
+    val contactCount: Int = 0,
     val attendanceAlertCount: Int = 0,
     val tagsWithReportsCount: Int = 0,
     val alerts: List<HomeAlertItem> = emptyList(),
@@ -148,6 +150,7 @@ fun HomeDashboardScreen(
         val insulations = repository.getAllInsulationTests()
         val thermals = repository.getAllThermalInspections()
         val motors = repository.getAllMotorMaps()
+        val contacts = repository.getAllContacts()
         val todayAttendance = repository.getAttendanceForDate(todayKey)
 
         val nowMs = System.currentTimeMillis()
@@ -323,6 +326,7 @@ fun HomeDashboardScreen(
             thermalAlertCount = thermalAlerts.size,
             thermalTotalCount = thermals.size,
             motorMapCount = motors.size,
+            contactCount = contacts.size,
             attendanceAlertCount = attAlertCount,
             tagsWithReportsCount = tagsWithReports.size,
             alerts = sortedAlerts,
@@ -406,6 +410,14 @@ fun HomeDashboardScreen(
                 icon = Icons.Outlined.AccountTree,
                 accent = Color(0xFF0E7490),
                 statText = "Al-Anad • CM-2 P&ID",
+            ),
+            DashboardModuleTile(
+                tabIndex = 13,
+                titleAr = "تواصل بي",
+                titleEn = "Team Org Tree",
+                icon = Icons.Outlined.ContactPhone,
+                accent = Color(0xFF0F766E),
+                statText = "${snap.contactCount} جهة اتصال مسجلة",
             ),
             DashboardModuleTile(
                 tabIndex = 2,

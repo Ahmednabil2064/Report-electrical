@@ -74,6 +74,7 @@ import com.example.report.data.model.InsulationTestRecord
 import com.example.report.data.model.ResistanceUnit
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
@@ -104,6 +105,7 @@ fun InsulationTestScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var saveShakeKey by remember { mutableIntStateOf(0) }
+    var activeInsStep by remember { mutableStateOf<Int?>(1) }
 
     var tagInput by remember { mutableStateOf("") }
     var equipmentName by remember { mutableStateOf("") }
@@ -203,18 +205,25 @@ fun InsulationTestScreen(
                 contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Step 1: Equipment (DB or Manual) + Test Metadata
+                // Step 1: Equipment (DB or Manual) + Test Metadata (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.Primary) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "01",
-                                title = "EQUIPMENT & SETUP",
-                                icon = Icons.Outlined.ElectricalServices,
-                            )
+                    AccordionSectionCard(
+                        step = "01",
+                        title = "المعدة وإعداد الفحص • Equipment",
+                        subtitle = if (tagInput.isNotBlank()) {
+                            "$tagInput • $testVoltage ${if (temperatureC.isNotBlank()) "• $temperatureC°C" else ""}".trim()
+                        } else {
+                            "اضغط لاختيار المعدة وجهد الفحص ($testVoltage)"
+                        },
+                        icon = Icons.Outlined.ElectricalServices,
+                        accentColor = AppColors.Primary,
+                        badgeText = testVoltage,
+                        isComplete = tagInput.isNotBlank(),
+                        expanded = activeInsStep == 1,
+                        onToggle = { activeInsStep = if (activeInsStep == 1) null else 1 },
+                        testTag = "ins_panel_equipment",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
                             OutlinedTextField(
                                 value = tagInput,
@@ -377,18 +386,22 @@ fun InsulationTestScreen(
                     }
                 }
 
-                // Step 2: Phase to Ground (U-E, V-E, W-E)
+                // Step 2: Phase to Ground (U-E, V-E, W-E) (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.InfoTeal) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "02",
-                                title = "PHASE TO GROUND",
-                                icon = Icons.Outlined.Bolt,
-                            )
+                    val groundCount = listOf(ue, ve, we).count { it.value.isNotBlank() }
+                    AccordionSectionCard(
+                        step = "02",
+                        title = "العزل إلى الأرض • Phase to Ground",
+                        subtitle = if (groundCount > 0) "تم إدخال $groundCount من 3 قراءات (U-E / V-E / W-E)" else "اضغط لإدخال قراءات U-E و V-E و W-E",
+                        icon = Icons.Outlined.Bolt,
+                        accentColor = AppColors.InfoTeal,
+                        badgeText = "$groundCount/3",
+                        isComplete = groundCount == 3,
+                        expanded = activeInsStep == 2,
+                        onToggle = { activeInsStep = if (activeInsStep == 2) null else 2 },
+                        testTag = "ins_panel_ground",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 "Enter insulation resistance, pick MΩ or GΩ, and enter or calculate DAR per phase.",
                                 fontSize = 11.sp,
@@ -403,18 +416,22 @@ fun InsulationTestScreen(
                     }
                 }
 
-                // Step 3: Phase to Phase (U-V, V-W, W-U)
+                // Step 3: Phase to Phase (U-V, V-W, W-U) (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.Accent) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "03",
-                                title = "PHASE TO PHASE",
-                                icon = Icons.Outlined.Bolt,
-                            )
+                    val phaseCount = listOf(uv, vw, wu).count { it.value.isNotBlank() }
+                    AccordionSectionCard(
+                        step = "03",
+                        title = "العزل بين الفازات • Phase to Phase",
+                        subtitle = if (phaseCount > 0) "تم إدخال $phaseCount من 3 قراءات (U-V / V-W / W-U)" else "اضغط لإدخال قراءات U-V و V-W و W-U",
+                        icon = Icons.Outlined.Bolt,
+                        accentColor = AppColors.Accent,
+                        badgeText = "$phaseCount/3",
+                        isComplete = phaseCount == 3,
+                        expanded = activeInsStep == 3,
+                        onToggle = { activeInsStep = if (activeInsStep == 3) null else 3 },
+                        testTag = "ins_panel_phase",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             InsulationReadingRow(label = "U – V", subtitle = "Phase U to Phase V", reading = uv, onChange = { uv = it }, tagPrefix = "uv")
                             HorizontalDivider(color = AppColors.BorderSubtle)
                             InsulationReadingRow(label = "V – W", subtitle = "Phase V to Phase W", reading = vw, onChange = { vw = it }, tagPrefix = "vw")
@@ -424,18 +441,22 @@ fun InsulationTestScreen(
                     }
                 }
 
-                // Step 4: Continuity / Winding Resistance
+                // Step 4: Continuity / Winding Resistance (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.InfoBlue) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "04",
-                                title = "WINDING CONTINUITY (Ω)",
-                                icon = Icons.Outlined.Straighten,
-                            )
+                    val contCount = listOf(contU1U2, contV1V2, contW1W2).count { it.isNotBlank() }
+                    AccordionSectionCard(
+                        step = "04",
+                        title = "استمرارية الملفات • Continuity (Ω)",
+                        subtitle = "$contStatus • $contCount/3 قراءات مقاومة ملفات",
+                        icon = Icons.Outlined.Straighten,
+                        accentColor = AppColors.InfoBlue,
+                        badgeText = contStatus,
+                        isComplete = contCount == 3,
+                        expanded = activeInsStep == 4,
+                        onToggle = { activeInsStep = if (activeInsStep == 4) null else 4 },
+                        testTag = "ins_panel_continuity",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = contU1U2,
@@ -543,84 +564,90 @@ fun InsulationTestScreen(
                     }
                 }
 
-                // Step 5: Bottom Notes & Save
+                // Step 5: Bottom Notes (On-Demand Accordion)
                 item {
-                    SectionCard(stripeColor = AppColors.PrimaryLight) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "05",
-                                title = "TEST SHEET NOTES",
-                                icon = Icons.Outlined.Notes,
-                            )
-                            OutlinedTextField(
-                                value = notes,
-                                onValueChange = { notes = it },
-                                label = { Text("Notes / Observations") },
-                                placeholder = { Text("Record moisture, insulation condition, or recommendations...") },
-                                minLines = 3,
-                                maxLines = 6,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("insulation_notes_input"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = AppColors.SurfaceMuted,
-                                    unfocusedContainerColor = AppColors.SurfaceMuted,
-                                    unfocusedBorderColor = AppColors.Border,
-                                ),
-                            )
-                            Button(
-                                onClick = {
-                                    val tag = tagInput.trim()
-                                    if (tag.isEmpty()) {
-                                        saveShakeKey++
-                                        FeedbackHelper.playErrorSoundAndHaptic(context)
-                                        scope.launch { snackbarHostState.showSnackbar("Please select or enter an equipment tag.") }
-                                        return@Button
-                                    }
-                                    scope.launch {
-                                        repository.saveInsulationTest(
-                                            InsulationTestRecord(
-                                                equipmentTag = tag,
-                                                equipmentName = equipmentName.trim().ifBlank { matchingEquipment?.description.orEmpty() },
-                                                testDate = MaintenanceRepository.todayKey(),
-                                                testVoltage = testVoltage,
-                                                temperatureC = temperatureC.trim(),
-                                                testerName = testerName.trim(),
-                                                ue = ue,
-                                                ve = ve,
-                                                we = we,
-                                                uv = uv,
-                                                vw = vw,
-                                                wu = wu,
-                                                contU1U2 = contU1U2.trim(),
-                                                contV1V2 = contV1V2.trim(),
-                                                contW1W2 = contW1W2.trim(),
-                                                contStatus = contStatus,
-                                                notes = notes.trim(),
-                                            ),
-                                        )
-                                        resetForm()
-                                        loadTests()
-                                        FeedbackHelper.playSuccessChime()
-                                        snackbarHostState.showSnackbar("Insulation test saved for $tag.")
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .errorShake(saveShakeKey)
-                                    .testTag("save_insulation_button"),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Save Test Sheet", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    AccordionSectionCard(
+                        step = "05",
+                        title = "ملاحظات الفحص • Test Notes",
+                        subtitle = if (notes.isNotBlank()) "تمت إضافة ملاحظات (${notes.length} حرف)" else "اختياري — الرطوبة أو حالة العزل أو التوصيات",
+                        icon = Icons.Outlined.Notes,
+                        accentColor = AppColors.PrimaryLight,
+                        isComplete = notes.isNotBlank(),
+                        expanded = activeInsStep == 5,
+                        onToggle = { activeInsStep = if (activeInsStep == 5) null else 5 },
+                        testTag = "ins_panel_notes",
+                    ) {
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("ملاحظات / توصيات") },
+                            placeholder = { Text("Record moisture, insulation condition, or recommendations...") },
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("insulation_notes_input"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = AppColors.SurfaceMuted,
+                                unfocusedContainerColor = AppColors.SurfaceMuted,
+                                unfocusedBorderColor = AppColors.Border,
+                            ),
+                        )
+                    }
+                }
+
+                // Primary Save Button (Always Accessible)
+                item {
+                    Button(
+                        onClick = {
+                            val tag = tagInput.trim()
+                            if (tag.isEmpty()) {
+                                saveShakeKey++
+                                activeInsStep = 1
+                                FeedbackHelper.playErrorSoundAndHaptic(context)
+                                scope.launch { snackbarHostState.showSnackbar("الرجاء اختيار أو إدخال رقم تاج المعدة.") }
+                                return@Button
                             }
-                        }
+                            scope.launch {
+                                repository.saveInsulationTest(
+                                    InsulationTestRecord(
+                                        equipmentTag = tag,
+                                        equipmentName = equipmentName.trim().ifBlank { matchingEquipment?.description.orEmpty() },
+                                        testDate = MaintenanceRepository.todayKey(),
+                                        testVoltage = testVoltage,
+                                        temperatureC = temperatureC.trim(),
+                                        testerName = testerName.trim(),
+                                        ue = ue,
+                                        ve = ve,
+                                        we = we,
+                                        uv = uv,
+                                        vw = vw,
+                                        wu = wu,
+                                        contU1U2 = contU1U2.trim(),
+                                        contV1V2 = contV1V2.trim(),
+                                        contW1W2 = contW1W2.trim(),
+                                        contStatus = contStatus,
+                                        notes = notes.trim(),
+                                    ),
+                                )
+                                resetForm()
+                                activeInsStep = null
+                                loadTests()
+                                FeedbackHelper.playSuccessChime()
+                                snackbarHostState.showSnackbar("تم حفظ تقرير فحص العزل لـ $tag.")
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .errorShake(saveShakeKey)
+                            .testTag("save_insulation_button"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("حفظ ورقة الفحص • Save Test Sheet", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
 

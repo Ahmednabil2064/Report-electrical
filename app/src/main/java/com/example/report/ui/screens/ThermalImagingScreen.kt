@@ -9,6 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +107,7 @@ import com.example.report.data.model.ThermalTargetType
 import com.example.report.data.model.detectLayoutDirection
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
@@ -136,7 +143,8 @@ fun ThermalImagingScreen(
     var records by remember { mutableStateOf<List<ThermalInspection>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var formExpanded by remember { mutableStateOf(true) }
+    var formExpanded by remember { mutableStateOf(false) }
+    var activeThermalStep by remember { mutableStateOf<Int?>(1) }
 
     var editingId by remember { mutableStateOf<Long?>(null) }
     var inspectionDate by remember { mutableStateOf(MaintenanceRepository.todayKey()) }
@@ -240,6 +248,7 @@ fun ThermalImagingScreen(
         photoPaths.clear()
         photoPaths.addAll(item.photoPaths)
         formExpanded = true
+        activeThermalStep = 1
     }
 
     fun openDatePicker() {
@@ -416,30 +425,49 @@ fun ThermalImagingScreen(
                                 )
                             }
 
-                            AnimatedVisibility(visible = formExpanded) {
+                            AnimatedVisibility(
+                                visible = formExpanded,
+                                enter = expandVertically(spring(dampingRatio = 0.84f, stiffness = 360f)) + fadeIn(tween(200)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                            ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     HorizontalDivider(color = AppColors.BorderSubtle)
 
-                                    FormSectionHeader(
+                                    AccordionSectionCard(
                                         step = "01",
-                                        title = "بيانات المعدة • Equipment",
-                                        icon = Icons.Outlined.PrecisionManufacturing,
-                                        trailing = {
-                                            TextButton(
-                                                onClick = { showEquipmentPicker = true },
-                                                modifier = Modifier.testTag("thermal_pick_equipment_button"),
-                                            ) {
-                                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("استيراد من القاعدة", fontFamily = CairoFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                            }
+                                        title = "بيانات المعدة والحرارة",
+                                        subtitle = if (equipmentName.isNotBlank()) {
+                                            "$equipmentName • ${status.labelAr}${if (maxTempText.isNotBlank()) " • $maxTempText°C" else ""}"
+                                        } else {
+                                            "اضغط لاختيار معدة من القاعدة أو إدخال بياناتها"
                                         },
-                                    )
+                                        icon = Icons.Outlined.PrecisionManufacturing,
+                                        accentColor = status.color,
+                                        badgeText = targetType.labelAr,
+                                        isComplete = equipmentName.isNotBlank() && engineerName.isNotBlank(),
+                                        expanded = activeThermalStep == 1,
+                                        onToggle = { activeThermalStep = if (activeThermalStep == 1) null else 1 },
+                                        testTag = "thermal_panel_equipment",
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            OutlinedButton(
+                                                onClick = { showEquipmentPicker = true },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("thermal_pick_equipment_button"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.35f)),
+                                            ) {
+                                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("استيراد بيانات المعدة من القاعدة", fontFamily = CairoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+                                            }
 
                                     // Target type chips
                                     Row(
@@ -609,12 +637,27 @@ fun ThermalImagingScreen(
                                         )
                                     }
 
-                                    // Thermal Photos Capture & Gallery Picker
-                                    FormSectionHeader(
+                                        }
+                                    }
+
+                                    // Thermal Photos Capture & Gallery Picker (On-Demand Accordion)
+                                    AccordionSectionCard(
                                         step = "02",
-                                        title = "صور التصوير الحراري (${photoPaths.size})",
+                                        title = "صور التصوير الحراري والملاحظات",
+                                        subtitle = if (photoPaths.isNotEmpty() || notesText.isNotBlank()) {
+                                            "${photoPaths.size} صورة${if (notesText.isNotBlank()) " • توجد ملاحظات" else ""}"
+                                        } else {
+                                            "اضغط لالتقاط صورة بالكاميرا أو اختيار من المعرض"
+                                        },
                                         icon = Icons.Outlined.AddAPhoto,
-                                    )
+                                        accentColor = Color(0xFFEA580C),
+                                        badgeText = if (photoPaths.isNotEmpty()) "${photoPaths.size}" else null,
+                                        isComplete = photoPaths.isNotEmpty(),
+                                        expanded = activeThermalStep == 2,
+                                        onToggle = { activeThermalStep = if (activeThermalStep == 2) null else 2 },
+                                        testTag = "thermal_panel_photos",
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = {
@@ -706,6 +749,8 @@ fun ThermalImagingScreen(
                                                 unfocusedBorderColor = AppColors.Border,
                                             ),
                                         )
+                                    }
+                                        }
                                     }
 
                                     Button(

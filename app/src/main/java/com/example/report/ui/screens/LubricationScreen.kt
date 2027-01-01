@@ -67,6 +67,7 @@ import com.example.report.data.model.LubricationRecord
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.MaintenanceAlarmScheduler
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.EquipmentPickerSheet
@@ -287,6 +288,7 @@ fun LubricationScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var tagQuery by remember { mutableStateOf("") }
+    var activeLubeStep by remember { mutableStateOf<Int?>(1) }
     var selectedEquipment by remember { mutableStateOf<EquipmentItem?>(null) }
     var currentRecord by remember { mutableStateOf<LubricationRecord?>(null) }
 
@@ -401,18 +403,22 @@ fun LubricationScreen(
                     }
                 }
 
-                // Setup Form Card
+                // Setup Form Card (On-Demand Auto-Collapsing Accordions)
                 item {
-                    SectionCard(stripeColor = AppColors.InfoTeal) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FormSectionHeader(
-                                step = "01",
-                                title = "MOTOR & BEARING SETUP",
-                                icon = Icons.Outlined.Search,
-                            )
+                    AccordionSectionCard(
+                        step = "01",
+                        title = "المحرك والكراسي • Motor & Bearings",
+                        subtitle = selectedEquipment?.let {
+                            "${it.tag} • DE: ${frontBearing.ifBlank { "-" }} / NDE: ${rearBearing.ifBlank { "-" }}"
+                        } ?: "اضغط لاختيار محرك وتحديد أرقام الكراسي",
+                        icon = Icons.Outlined.Search,
+                        accentColor = AppColors.InfoTeal,
+                        isComplete = selectedEquipment != null,
+                        expanded = activeLubeStep == 1,
+                        onToggle = { activeLubeStep = if (activeLubeStep == 1) null else 1 },
+                        testTag = "lube_panel_motor",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = tagQuery,
                                 onValueChange = { q ->
@@ -486,12 +492,28 @@ fun LubricationScreen(
                                     )
                                 }
 
-                                HorizontalDivider(color = AppColors.BorderSubtle)
-                                FormSectionHeader(
-                                    step = "02",
-                                    title = "BATCH DOSING SCHEDULE",
-                                    icon = Icons.Outlined.Schedule,
-                                )
+                                }
+                            }
+                        }
+                    }
+
+                // Step 2: Batch Dosing Schedule (On-Demand Auto-Collapsing Accordion)
+                if (selectedEquipment != null) {
+                    item {
+                        val eq = selectedEquipment!!
+                        AccordionSectionCard(
+                            step = "02",
+                            title = "جدولة الجرعات • Dosing Schedule",
+                            subtitle = "$totalDosesText جرعة • ${totalQtyText.ifBlank { "0" }}g إجمالي • دورة ${intervalHoursText.ifBlank { "-" }} ساعة",
+                            icon = Icons.Outlined.Schedule,
+                            accentColor = AppColors.Primary,
+                            badgeText = "${totalDosesText}x",
+                            isComplete = (intervalHoursText.toDoubleOrNull() ?: 0.0) > 0.0,
+                            expanded = activeLubeStep == 2,
+                            onToggle = { activeLubeStep = if (activeLubeStep == 2) null else 2 },
+                            testTag = "lube_panel_schedule",
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
                                 // Total qty + Dose qty
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,9 +1,15 @@
 package com.example.report.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,8 +42,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
@@ -68,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -110,6 +119,7 @@ private fun resolveHeaderAnimation(title: String): HeaderAnimationType {
         t.contains("evaluat") || t.contains("تقييم") -> HeaderAnimationType.EVALUATION
         t.contains("attend") || t.contains("حضور") -> HeaderAnimationType.ATTENDANCE
         t.contains("master") || t.contains("backup") || t.contains("بيانات") -> HeaderAnimationType.MASTER_DATA
+        t.contains("تواصل") || t.contains("contact") -> HeaderAnimationType.CONTACT_TREE
         else -> HeaderAnimationType.HOME
     }
 }
@@ -425,6 +435,173 @@ fun FormSectionHeader(
         )
         if (trailing != null) {
             trailing()
+        }
+    }
+}
+
+/**
+ * Reusable on-demand animated accordion panel designed to reduce screen clutter.
+ * Displays a crisp header with icon, title, live summary subtitle, optional completion
+ * badge, and spring-animated expand/collapse transition. Supports auto-collapse when
+ * controlled by a single active-panel key in the parent screen.
+ */
+@Composable
+fun AccordionSectionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    step: String? = null,
+    accentColor: Color = AppColors.Primary,
+    badgeText: String? = null,
+    isComplete: Boolean = false,
+    testTag: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "accordion_chevron",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (expanded) accentColor.copy(alpha = 0.55f) else AppColors.Border,
+        animationSpec = tween(220),
+        label = "accordion_border",
+    )
+    val headerBg by animateColorAsState(
+        targetValue = if (expanded) accentColor.copy(alpha = 0.06f) else AppColors.Surface,
+        animationSpec = tween(220),
+        label = "accordion_header_bg",
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        shape = RoundedCornerShape(16.dp),
+        color = AppColors.Surface,
+        border = BorderStroke(if (expanded) 1.3.dp else 1.dp, borderColor),
+        shadowElevation = if (expanded) 2.5.dp else 0.75.dp,
+    ) {
+        Column {
+            // Tappable header row (>= 56.dp height for effortless touch precision)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(headerBg)
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (expanded) accentColor else accentColor.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = if (expanded) Color.White else accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (!step.isNullOrBlank()) {
+                            Text(
+                                text = step,
+                                fontFamily = MonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(accentColor.copy(alpha = 0.12f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                        Text(
+                            text = title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (expanded) AppColors.PrimaryDeep else AppColors.TextDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isComplete) {
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                contentDescription = "مكتمل",
+                                tint = AppColors.SuccessText,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 11.sp,
+                            color = if (expanded) accentColor.copy(alpha = 0.9f) else AppColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!badgeText.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accentColor.copy(alpha = 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Outlined.ExpandMore,
+                    contentDescription = if (expanded) "إخفاء $title" else "عرض $title",
+                    tint = if (expanded) accentColor else AppColors.TextMuted,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(chevronAngle),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = 360f)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = accentColor.copy(alpha = 0.16f))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content,
+                    )
+                }
+            }
         }
     }
 }

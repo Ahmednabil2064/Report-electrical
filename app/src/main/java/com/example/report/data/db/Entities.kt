@@ -298,3 +298,23 @@ data class MotorMapEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: String,
 )
 
+@Entity(
+    tableName = "contact_members",
+    indices = [
+        Index(value = ["role"]),
+        Index(value = ["parent_id"]),
+    ],
+)
+data class ContactMemberEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val phone: String = "",
+    val role: String = "TECHNICIAN",
+    @ColumnInfo(name = "parent_id") val parentId: Long? = null,
+    val department: String = "",
+    @ColumnInfo(name = "photo_path") val photoPath: String = "",
+    val notes: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: String,
+)
+

@@ -146,6 +146,9 @@ interface LubricationDao {
     @Query("SELECT * FROM lubrication ORDER BY tag ASC LIMIT 150")
     suspend fun getAll(): List<LubricationEntity>
 
+    @Query("SELECT * FROM lubrication ORDER BY tag ASC")
+    suspend fun getAllUnbounded(): List<LubricationEntity>
+
     @Query("SELECT * FROM lubrication WHERE LOWER(tag) = LOWER(:tag) LIMIT 1")
     suspend fun getByTag(tag: String): LubricationEntity?
 
@@ -197,6 +200,9 @@ interface VibrationDao {
     @Query("SELECT * FROM vibration_records ORDER BY recorded_at DESC, id DESC LIMIT 200")
     suspend fun getAll(): List<VibrationRecordEntity>
 
+    @Query("SELECT * FROM vibration_records ORDER BY id ASC")
+    suspend fun getAllUnbounded(): List<VibrationRecordEntity>
+
     @Query("SELECT * FROM vibration_records WHERE LOWER(equipment_tag) = LOWER(:tag) ORDER BY recorded_at DESC, id DESC")
     suspend fun getByTag(tag: String): List<VibrationRecordEntity>
 
@@ -211,6 +217,9 @@ interface VibrationDao {
 interface InsulationTestDao {
     @Query("SELECT * FROM insulation_tests ORDER BY test_date DESC, id DESC LIMIT 200")
     suspend fun getAll(): List<InsulationTestEntity>
+
+    @Query("SELECT * FROM insulation_tests ORDER BY id ASC")
+    suspend fun getAllUnbounded(): List<InsulationTestEntity>
 
     @Query("SELECT * FROM insulation_tests WHERE LOWER(equipment_tag) = LOWER(:tag) ORDER BY test_date DESC, id DESC")
     suspend fun getByTag(tag: String): List<InsulationTestEntity>
@@ -248,6 +257,9 @@ interface ThermalInspectionDao {
     @Query("SELECT * FROM thermal_inspections ORDER BY inspection_date DESC, id DESC LIMIT 200")
     suspend fun getAll(): List<ThermalInspectionEntity>
 
+    @Query("SELECT * FROM thermal_inspections ORDER BY id ASC")
+    suspend fun getAllUnbounded(): List<ThermalInspectionEntity>
+
     @Query("SELECT * FROM thermal_inspections WHERE status IN ('WARNING', 'CRITICAL') ORDER BY inspection_date DESC, id DESC")
     suspend fun getAlertItems(): List<ThermalInspectionEntity>
 
@@ -280,5 +292,29 @@ interface MotorMapDao {
 
     @Query("DELETE FROM motor_map WHERE serial_number = :serial")
     suspend fun deleteBySerial(serial: String)
+}
+
+@Dao
+interface ContactMemberDao {
+    @Query("SELECT * FROM contact_members ORDER BY name COLLATE NOCASE ASC, id ASC")
+    suspend fun getAll(): List<ContactMemberEntity>
+
+    @Query("SELECT * FROM contact_members WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ContactMemberEntity?
+
+    @Query("SELECT COUNT(*) FROM contact_members")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ContactMemberEntity): Long
+
+    @Query("DELETE FROM contact_members WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("UPDATE contact_members SET parent_id = NULL WHERE parent_id = :parentId")
+    suspend fun clearChildrenParent(parentId: Long)
+
+    @Query("DELETE FROM contact_members")
+    suspend fun deleteAll()
 }
 

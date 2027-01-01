@@ -431,19 +431,21 @@ class PdfService(private val context: Context) {
         date: String,
         reports: List<MaintenanceReport>,
         areaA1TeamStatus: List<Pair<Employee, AttendanceRecord?>> = emptyList(),
+        teamSectionTitle: String = "AREA - A1 TEAM STATUS  •  CRUSHERS & KILN",
     ): File = withContext(Dispatchers.IO) {
         val doc = PdfDocument()
         val pb = PageBuilder(doc)
+        val shortLabel = teamSectionTitle.substringBefore("STATUS").trim().ifBlank { "Team" }
         drawHeader(
             pb,
             "Daily Maintenance Report",
-            "Date: $date   •   Archived Entries: ${reports.size}   •   Area A1 Team: ${areaA1TeamStatus.size}",
+            "Date: $date   •   Archived Entries: ${reports.size}   •   $shortLabel: ${areaA1TeamStatus.size}",
             date,
         )
 
-        // Area - A1 (Crushers & Kiln) color-coded team attendance section
+        // Selected team section color-coded attendance status table
         if (areaA1TeamStatus.isNotEmpty()) {
-            drawAreaA1StatusTable(pb, date, areaA1TeamStatus)
+            drawAreaA1StatusTable(pb, date, areaA1TeamStatus, teamSectionTitle)
         }
 
         if (reports.isEmpty()) {
@@ -461,6 +463,7 @@ class PdfService(private val context: Context) {
         pb: PageBuilder,
         date: String,
         team: List<Pair<Employee, AttendanceRecord?>>,
+        sectionTitle: String = "AREA - A1 TEAM STATUS  •  CRUSHERS & KILN",
     ) {
         val rowH = 16.5f
         val rowsCount = ((team.size + 1) / 2)
@@ -471,7 +474,7 @@ class PdfService(private val context: Context) {
         val hdrRect = RectF(margin, pb.y, pageW - margin, pb.y + 22f)
         pb.canvas.drawRoundRect(hdrRect, 5f, 5f, fillPaint(Color.parseColor("#0F2942")))
         pb.canvas.drawText(
-            "AREA - A1 TEAM STATUS  •  CRUSHERS & KILN  ($date)",
+            "$sectionTitle  ($date)",
             margin + 8f,
             pb.y + 14f,
             textPaint(8f, colorGold, bold = true),

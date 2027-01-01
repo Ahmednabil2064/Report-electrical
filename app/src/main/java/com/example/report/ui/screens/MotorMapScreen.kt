@@ -1,6 +1,12 @@
 package com.example.report.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +88,7 @@ import com.example.report.data.model.MotorMapRecord
 import com.example.report.data.model.detectLayoutDirection
 import com.example.report.data.repository.MaintenanceRepository
 import com.example.report.data.service.PdfService
+import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
 import com.example.report.ui.components.FeedbackHelper
@@ -115,6 +122,7 @@ fun MotorMapScreen(
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var formExpanded by remember { mutableStateOf(false) }
+    var activeMotorStep by remember { mutableStateOf<Int?>(1) }
 
     // Search / lookup by Tag Number OR Serial Number
     var lookupQuery by remember { mutableStateOf("") }
@@ -192,6 +200,7 @@ fun MotorMapScreen(
         linkedTags.clear()
         linkedTags.addAll(m.linkedTags)
         formExpanded = true
+        activeMotorStep = 1
     }
 
     fun addTagToMotor(tag: String) {
@@ -413,15 +422,34 @@ fun MotorMapScreen(
                                 )
                             }
 
-                            AnimatedVisibility(visible = formExpanded) {
+                            AnimatedVisibility(
+                                visible = formExpanded,
+                                enter = expandVertically(spring(dampingRatio = 0.84f, stiffness = 360f)) + fadeIn(tween(200)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                            ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     HorizontalDivider(color = AppColors.BorderSubtle)
-                                    FormSectionHeader(step = "01", title = "بيانات المحرك • Motor Nameplate", icon = Icons.Outlined.Memory)
+                                    AccordionSectionCard(
+                                        step = "01",
+                                        title = "بيانات لوحة المحرك • Nameplate",
+                                        subtitle = if (serialText.isNotBlank()) {
+                                            "$serialText${if (kwText.isNotBlank()) " • $kwText kW" else ""}${if (voltageText.isNotBlank()) " • $voltageText V" else ""}"
+                                        } else {
+                                            "اضغط لإدخال السريل نمبر والقدرة والجهد والسرعة"
+                                        },
+                                        icon = Icons.Outlined.Memory,
+                                        accentColor = Color(0xFF7C3AED),
+                                        isComplete = serialText.isNotBlank(),
+                                        expanded = activeMotorStep == 1,
+                                        onToggle = { activeMotorStep = if (activeMotorStep == 1) null else 1 },
+                                        testTag = "motormap_panel_nameplate",
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
 
                                     OutlinedTextField(
                                         value = serialText,
@@ -494,22 +522,40 @@ fun MotorMapScreen(
                                         )
                                     }
 
-                                    FormSectionHeader(
+                                        }
+                                    }
+
+                                    AccordionSectionCard(
                                         step = "02",
-                                        title = "أرقام التاج المرتبطة (${linkedTags.size}/${MotorMapRecord.MAX_LINKED_TAGS})",
+                                        title = "أرقام التاج المرتبطة والملاحظات",
+                                        subtitle = if (linkedTags.isNotEmpty()) {
+                                            "مرتبط بـ ${linkedTags.size} من ${MotorMapRecord.MAX_LINKED_TAGS} تاج"
+                                        } else {
+                                            "اضغط لربط أرقام تاج حتى ${MotorMapRecord.MAX_LINKED_TAGS} مواقع"
+                                        },
                                         icon = Icons.Outlined.Search,
-                                        trailing = {
-                                            TextButton(
+                                        accentColor = AppColors.Primary,
+                                        badgeText = "${linkedTags.size}/${MotorMapRecord.MAX_LINKED_TAGS}",
+                                        isComplete = linkedTags.isNotEmpty(),
+                                        expanded = activeMotorStep == 2,
+                                        onToggle = { activeMotorStep = if (activeMotorStep == 2) null else 2 },
+                                        testTag = "motormap_panel_tags",
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                            OutlinedButton(
                                                 onClick = { showTagAddPicker = true },
                                                 enabled = linkedTags.size < MotorMapRecord.MAX_LINKED_TAGS,
-                                                modifier = Modifier.testTag("motormap_pick_tag_button"),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("motormap_pick_tag_button"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.35f)),
                                             ) {
-                                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("من data/tags", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppColors.Primary)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("اختيار تاج من قاعدة البيانات (data/tags)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppColors.Primary)
                                             }
-                                        },
-                                    )
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(
@@ -569,6 +615,8 @@ fun MotorMapScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(12.dp),
                                     )
+                                        }
+                                    }
 
                                     Button(
                                         onClick = { saveMotor() },

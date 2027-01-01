@@ -299,3 +299,55 @@ internal fun DrawScope.drawMasterDataSync(tFast: Float, tSlow: Float) {
     val px = cx + w / 2f + (sx - sr - (cx + w / 2f)) * tFast
     drawCircle(AnimGold, radius = 2.6.dp.toPx(), center = Offset(px, cy))
 }
+
+/** 14. CONTACT TREE (تواصل بي) — Animated Hierarchy Tree & Live Call Signal Waves */
+internal fun DrawScope.drawContactTreeHeader(tFast: Float, tPulse: Float) {
+    val root = Offset(size.width * 0.72f, size.height * 0.24f)
+    val midLeft = Offset(size.width * 0.61f, size.height * 0.52f)
+    val midRight = Offset(size.width * 0.83f, size.height * 0.52f)
+    val leaves = listOf(
+        Offset(size.width * 0.55f, size.height * 0.78f),
+        Offset(size.width * 0.67f, size.height * 0.78f),
+        Offset(size.width * 0.77f, size.height * 0.78f),
+        Offset(size.width * 0.89f, size.height * 0.78f),
+    )
+
+    val links = listOf(
+        root to midLeft,
+        root to midRight,
+        midLeft to leaves[0],
+        midLeft to leaves[1],
+        midRight to leaves[2],
+        midRight to leaves[3],
+    )
+
+    links.forEachIndexed { idx, (a, b) ->
+        drawLine(AnimCyan.copy(alpha = 0.36f), a, b, 1.5.dp.toPx(), cap = StrokeCap.Round)
+        val p = (tFast + idx * 0.16f) % 1f
+        val px = a.x + (b.x - a.x) * p
+        val py = a.y + (b.y - a.y) * p
+        drawCircle(AnimGold.copy(alpha = 0.9f), radius = 2.3.dp.toPx(), center = Offset(px, py))
+    }
+
+    // Pulsing signal ring around top Manager node
+    val ringR = (8.dp.toPx() + tPulse * 14.dp.toPx())
+    drawCircle(
+        color = AnimGreen.copy(alpha = (1f - tPulse) * 0.55f),
+        radius = ringR,
+        center = root,
+        style = Stroke(1.4.dp.toPx()),
+    )
+
+    // Draw nodes
+    drawCircle(AnimGold.copy(alpha = 0.9f), radius = 6.dp.toPx(), center = root)
+    drawCircle(Color.White.copy(alpha = 0.95f), radius = 2.4.dp.toPx(), center = root)
+
+    listOf(midLeft, midRight).forEach { pt ->
+        drawCircle(AnimTeal.copy(alpha = 0.3f), radius = 7.dp.toPx(), center = pt)
+        drawCircle(AnimTeal.copy(alpha = 0.9f), radius = 4.4.dp.toPx(), center = pt, style = Stroke(1.4.dp.toPx()))
+    }
+    leaves.forEach { pt ->
+        drawCircle(AnimGreen.copy(alpha = 0.85f), radius = 3.2.dp.toPx(), center = pt)
+    }
+}
+
