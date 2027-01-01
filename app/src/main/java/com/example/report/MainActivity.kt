@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -135,6 +137,7 @@ import com.example.report.ui.screens.AttendanceScreen
 import com.example.report.ui.screens.DailyReportsScreen
 import com.example.report.ui.screens.EmployeeEvaluationScreen
 import com.example.report.ui.screens.EquipmentHistoryScreen
+import com.example.report.ui.screens.FlowScreen
 import com.example.report.ui.screens.HomeDashboardScreen
 import com.example.report.ui.screens.InsulationTestScreen
 import com.example.report.ui.screens.LubricationScreen
@@ -164,6 +167,7 @@ private val ALL_TABS = listOf(
     NavTab(3, "Lube", "Batch Dosing", "nav_lubrication", Icons.Outlined.WaterDrop, Icons.Filled.WaterDrop),
     NavTab(10, "Thermal", "IR Camera & PDF", "nav_thermal", Icons.Outlined.Thermostat, Icons.Filled.Thermostat),
     NavTab(11, "Motor Map", "Serial & Tags", "nav_motor_map", Icons.Outlined.Hub, Icons.Filled.Hub),
+    NavTab(12, "Flow", "P&ID & .M0 Tags", "nav_flow", Icons.Outlined.AccountTree, Icons.Filled.AccountTree),
     NavTab(8, "Schedule", "PM • 7:45 AM", "nav_schedule", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
     NavTab(2, "Insulation", "DAR & Continuity", "nav_insulation", Icons.Outlined.Bolt, Icons.Filled.Bolt),
     NavTab(4, "Equipment", "History & Specs", "nav_equipment", Icons.Outlined.History, Icons.Filled.History),
@@ -692,6 +696,12 @@ private fun HomeShell(vm: MainViewModel) {
                                 pdfService = vm.pdfService,
                                 onDataChanged = { vm.notifyReportsChanged() },
                             )
+                            12 -> FlowScreen(
+                                equipmentList = state.equipment,
+                                repository = vm.repository,
+                                onNavigateToMotorMap = { vm.selectTab(11) },
+                                onNavigateToHistory = { vm.selectTab(4) },
+                            )
                             else -> MasterDataScreen(
                                 equipmentList = state.equipment,
                                 employees = state.employees,
@@ -847,7 +857,7 @@ private fun HomeShell(vm: MainViewModel) {
                         ) {
                             pair.forEach { tab ->
                                 val active = state.selectedTab == tab.index
-                                val isFeatured = tab.index == 8 || tab.index == 10 || tab.index == 11
+                                val isFeatured = tab.index == 8 || tab.index == 10 || tab.index == 11 || tab.index == 12
                                 val interaction = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = {

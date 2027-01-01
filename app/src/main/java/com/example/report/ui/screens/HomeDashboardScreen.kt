@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -397,6 +398,14 @@ fun HomeDashboardScreen(
                 icon = Icons.Outlined.Hub,
                 accent = Color(0xFF7C3AED),
                 statText = "${snap.motorMapCount} محرك مسجل",
+            ),
+            DashboardModuleTile(
+                tabIndex = 12,
+                titleAr = "المخططات التفاعلية",
+                titleEn = "Flow • P&ID (.M0)",
+                icon = Icons.Outlined.AccountTree,
+                accent = Color(0xFF0E7490),
+                statText = "Al-Anad • CM-2 P&ID",
             ),
             DashboardModuleTile(
                 tabIndex = 2,
