@@ -44,23 +44,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Engineering
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -68,7 +74,9 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -127,10 +135,13 @@ import com.example.report.ui.screens.AttendanceScreen
 import com.example.report.ui.screens.DailyReportsScreen
 import com.example.report.ui.screens.EmployeeEvaluationScreen
 import com.example.report.ui.screens.EquipmentHistoryScreen
+import com.example.report.ui.screens.HomeDashboardScreen
 import com.example.report.ui.screens.InsulationTestScreen
 import com.example.report.ui.screens.LubricationScreen
 import com.example.report.ui.screens.MasterDataScreen
+import com.example.report.ui.screens.MotorMapScreen
 import com.example.report.ui.screens.ScheduleScreen
+import com.example.report.ui.screens.ThermalImagingScreen
 import com.example.report.ui.screens.VibrationScreen
 import com.example.report.ui.theme.AppColors
 import com.example.report.ui.theme.DisplayFontFamily
@@ -147,11 +158,14 @@ private data class NavTab(
 )
 
 private val ALL_TABS = listOf(
+    NavTab(9, "Home", "Alerts & Hub", "nav_home", Icons.Outlined.Dashboard, Icons.Filled.Dashboard),
     NavTab(0, "Daily Log", "Reports & PDF", "nav_daily_log", Icons.Outlined.EditNote, Icons.Filled.EditNote),
     NavTab(1, "Vibration", "ISO 20816-3", "nav_vibration", Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq),
-    NavTab(2, "Insulation", "DAR & Continuity", "nav_insulation", Icons.Outlined.Bolt, Icons.Filled.Bolt),
     NavTab(3, "Lube", "Batch Dosing", "nav_lubrication", Icons.Outlined.WaterDrop, Icons.Filled.WaterDrop),
+    NavTab(10, "Thermal", "IR Camera & PDF", "nav_thermal", Icons.Outlined.Thermostat, Icons.Filled.Thermostat),
+    NavTab(11, "Motor Map", "Serial & Tags", "nav_motor_map", Icons.Outlined.Hub, Icons.Filled.Hub),
     NavTab(8, "Schedule", "PM • 7:45 AM", "nav_schedule", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
+    NavTab(2, "Insulation", "DAR & Continuity", "nav_insulation", Icons.Outlined.Bolt, Icons.Filled.Bolt),
     NavTab(4, "Equipment", "History & Specs", "nav_equipment", Icons.Outlined.History, Icons.Filled.History),
     NavTab(5, "Evaluation", "KPI Scores", "nav_evaluation", Icons.Outlined.Analytics, Icons.Filled.Analytics),
     NavTab(6, "Attendance", "Shifts & Leave", "nav_attendance", Icons.Outlined.EventAvailable, Icons.Filled.EventAvailable),
@@ -159,6 +173,7 @@ private val ALL_TABS = listOf(
 )
 
 private val PRIMARY_PHONE_TABS = ALL_TABS.take(4)
+private val PRIMARY_PHONE_INDICES = PRIMARY_PHONE_TABS.map { it.index }.toSet()
 private val MORE_PHONE_TABS = ALL_TABS.drop(4)
 
 class MainActivity : ComponentActivity() {
@@ -188,6 +203,11 @@ class MainActivity : ComponentActivity() {
                             app.container.repository.getPendingTasksWithReminders()
                         }.getOrDefault(emptyList())
                         MaintenanceAlarmScheduler.rescheduleAll(applicationContext, pending)
+
+                        val lubes = runCatching {
+                            app.container.repository.getLubricationRecords()
+                        }.getOrDefault(emptyList())
+                        MaintenanceAlarmScheduler.rescheduleAllLubrication(applicationContext, lubes)
                     }
                 }
 
@@ -497,8 +517,8 @@ private fun HomeShell(vm: MainViewModel) {
         }
     }
 
-    BackHandler(enabled = state.selectedTab >= 4 && !showDeveloperDrawer) {
-        vm.selectTab(0)
+    BackHandler(enabled = state.selectedTab != 9 && !showDeveloperDrawer) {
+        vm.selectTab(9)
     }
 
     CompositionLocalProvider(LocalOpenDeveloperProfile provides { showDeveloperDrawer = true }) {
@@ -530,30 +550,36 @@ private fun HomeShell(vm: MainViewModel) {
                         }
                     },
                 ) {
-                    Spacer(Modifier.height(6.dp))
-                    ALL_TABS.forEach { tab ->
-                        val selected = state.selectedTab == tab.index
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { vm.selectTab(tab.index) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                    contentDescription = tab.label,
-                                )
-                            },
-                            label = { Text(tab.label, fontSize = 9.5.sp, maxLines = 1) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = AppColors.PrimaryDeep,
-                                selectedTextColor = AppColors.AccentGold,
-                                indicatorColor = AppColors.AccentBright,
-                                unselectedIconColor = AppColors.HeaderSub,
-                                unselectedTextColor = AppColors.HeaderSub,
-                            ),
-                            modifier = Modifier.testTag(tab.tag),
-                        )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(Modifier.height(6.dp))
+                        ALL_TABS.forEach { tab ->
+                            val selected = state.selectedTab == tab.index
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { vm.selectTab(tab.index) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                        contentDescription = tab.label,
+                                    )
+                                },
+                                label = { Text(tab.label, fontSize = 9.5.sp, maxLines = 1) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = AppColors.PrimaryDeep,
+                                    selectedTextColor = AppColors.AccentGold,
+                                    indicatorColor = AppColors.AccentBright,
+                                    unselectedIconColor = AppColors.HeaderSub,
+                                    unselectedTextColor = AppColors.HeaderSub,
+                                ),
+                                modifier = Modifier.testTag(tab.tag),
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     Box(
                         modifier = Modifier
                             .padding(bottom = 14.dp)
@@ -598,6 +624,13 @@ private fun HomeShell(vm: MainViewModel) {
                         label = "tab_content",
                     ) { tab ->
                         when (tab) {
+                            9 -> HomeDashboardScreen(
+                                equipmentList = state.equipment,
+                                employees = state.employees,
+                                repository = vm.repository,
+                                refreshToken = state.refreshToken,
+                                onNavigateToTab = { vm.selectTab(it) },
+                            )
                             0 -> DailyReportsScreen(
                                 equipmentList = state.equipment,
                                 employees = state.employees,
@@ -646,6 +679,18 @@ private fun HomeShell(vm: MainViewModel) {
                                 equipmentList = state.equipment,
                                 repository = vm.repository,
                                 pdfService = vm.pdfService,
+                            )
+                            10 -> ThermalImagingScreen(
+                                equipmentList = state.equipment,
+                                repository = vm.repository,
+                                pdfService = vm.pdfService,
+                                onDataChanged = { vm.notifyReportsChanged() },
+                            )
+                            11 -> MotorMapScreen(
+                                equipmentList = state.equipment,
+                                repository = vm.repository,
+                                pdfService = vm.pdfService,
+                                onDataChanged = { vm.notifyReportsChanged() },
                             )
                             else -> MasterDataScreen(
                                 equipmentList = state.equipment,
@@ -724,7 +769,7 @@ private fun HomeShell(vm: MainViewModel) {
                                 modifier = Modifier.testTag(tab.tag),
                             )
                         }
-                        val moreSelected = state.selectedTab >= 4
+                        val moreSelected = state.selectedTab !in PRIMARY_PHONE_INDICES
                         val moreLabel = MORE_PHONE_TABS.firstOrNull { it.index == state.selectedTab }?.label ?: "More"
                         NavigationBarItem(
                             selected = moreSelected,
@@ -783,6 +828,7 @@ private fun HomeShell(vm: MainViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -794,70 +840,14 @@ private fun HomeShell(vm: MainViewModel) {
                     color = AppColors.PrimaryDeep,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val featuredTab = MORE_PHONE_TABS.firstOrNull { it.index == 8 }
-                    if (featuredTab != null) {
-                        val active = state.selectedTab == featuredTab.index
-                        val interaction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = {
-                                showMoreSheet = false
-                                vm.selectTab(featuredTab.index)
-                            },
-                            interactionSource = interaction,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .interactivePress(interaction)
-                                .testTag(featuredTab.tag),
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (active) AppColors.ErrorBg else AppColors.PrimarySoft,
-                            border = BorderStroke(
-                                if (active) 1.5.dp else 1.dp,
-                                if (active) AppColors.ErrorText else AppColors.Primary.copy(alpha = 0.25f),
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) AppColors.ErrorText else AppColors.Primary),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = if (active) featuredTab.selectedIcon else featuredTab.icon,
-                                        contentDescription = featuredTab.label,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(23.dp),
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "PM Schedule & Pending Works",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppColors.TextDark,
-                                    )
-                                    Text(
-                                        text = "Weekly repeat & 7:45 AM alerts",
-                                        fontSize = 11.sp,
-                                        color = AppColors.TextMuted,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    MORE_PHONE_TABS.filter { it.index != 8 }.chunked(2).forEach { pair ->
+                    MORE_PHONE_TABS.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             pair.forEach { tab ->
                                 val active = state.selectedTab == tab.index
+                                val isFeatured = tab.index == 8 || tab.index == 10 || tab.index == 11
                                 val interaction = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = {
@@ -870,10 +860,18 @@ private fun HomeShell(vm: MainViewModel) {
                                         .interactivePress(interaction)
                                         .testTag(tab.tag),
                                     shape = RoundedCornerShape(16.dp),
-                                    color = if (active) AppColors.PrimarySoft else AppColors.SurfaceMuted,
+                                    color = when {
+                                        active -> AppColors.PrimarySoft
+                                        isFeatured -> AppColors.PrimarySoft.copy(alpha = 0.55f)
+                                        else -> AppColors.SurfaceMuted
+                                    },
                                     border = BorderStroke(
                                         if (active) 1.5.dp else 1.dp,
-                                        if (active) AppColors.Primary else AppColors.Border,
+                                        when {
+                                            active -> AppColors.Primary
+                                            isFeatured -> AppColors.Primary.copy(alpha = 0.28f)
+                                            else -> AppColors.Border
+                                        },
                                     ),
                                 ) {
                                     Column(
@@ -884,14 +882,14 @@ private fun HomeShell(vm: MainViewModel) {
                                             modifier = Modifier
                                                 .size(40.dp)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(if (active) AppColors.Primary else Color.White)
+                                                .background(if (active || tab.index == 8) AppColors.Primary else Color.White)
                                                 .border(1.dp, AppColors.BorderSubtle, RoundedCornerShape(12.dp)),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 imageVector = if (active) tab.selectedIcon else tab.icon,
                                                 contentDescription = tab.label,
-                                                tint = if (active) AppColors.AccentGold else AppColors.Primary,
+                                                tint = if (active || tab.index == 8) AppColors.AccentGold else AppColors.Primary,
                                                 modifier = Modifier.size(22.dp),
                                             )
                                         }
@@ -901,15 +899,22 @@ private fun HomeShell(vm: MainViewModel) {
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = AppColors.TextDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = tab.subtitle,
                                                 fontSize = 11.sp,
                                                 color = AppColors.TextMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
                                 }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }

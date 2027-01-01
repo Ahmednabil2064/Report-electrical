@@ -249,3 +249,52 @@ data class ScheduledTaskEntity(
     @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String,
 )
+
+@Entity(
+    tableName = "thermal_inspections",
+    indices = [
+        Index(value = ["inspection_date"]),
+        Index(value = ["equipment_tag"]),
+        Index(value = ["status"]),
+    ],
+)
+data class ThermalInspectionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "inspection_date") val inspectionDate: String,
+    @ColumnInfo(name = "equipment_tag") val equipmentTag: String = "",
+    @ColumnInfo(name = "equipment_name") val equipmentName: String,
+    val location: String = "",
+    @ColumnInfo(name = "power_rating") val powerRating: String = "",
+    @ColumnInfo(name = "target_type") val targetType: String = "MOTOR",
+    @ColumnInfo(name = "max_temp_c") val maxTempC: String = "",
+    @ColumnInfo(name = "ambient_temp_c") val ambientTempC: String = "",
+    val status: String = "NORMAL",
+    @ColumnInfo(name = "engineer_name") val engineerName: String = "",
+    @ColumnInfo(name = "photo_paths") val photoPaths: String = "[]",
+    val notes: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: String,
+)
+
+@Entity(
+    tableName = "motor_map",
+    indices = [
+        Index(value = ["linked_tags"]),
+    ],
+)
+data class MotorMapEntity(
+    @PrimaryKey @ColumnInfo(name = "serial_number") val serialNumber: String,
+    val kw: String = "",
+    val voltage: String = "",
+    val amps: String = "",
+    val rpm: String = "",
+    val frame: String = "",
+    val make: String = "",
+    @ColumnInfo(name = "bearing_de") val bearingDe: String = "",
+    @ColumnInfo(name = "bearing_nde") val bearingNde: String = "",
+    @ColumnInfo(name = "linked_tags") val linkedTags: String = "[]",
+    val notes: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: String,
+)
+

@@ -37,8 +37,13 @@ class MaintenanceAlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val isLubrication = intent.getBooleanExtra(MaintenanceAlarmScheduler.EXTRA_IS_LUBRICATION, false)
         val isPending = type.contains("Pending", ignoreCase = true)
-        val accentColor = if (isPending) Color.rgb(217, 119, 6) else Color.rgb(220, 38, 38)
+        val accentColor = when {
+            isLubrication -> Color.rgb(13, 148, 136)
+            isPending -> Color.rgb(217, 119, 6)
+            else -> Color.rgb(220, 38, 38)
+        }
 
         val shortText = buildString {
             if (tag.isNotBlank()) append("[$tag] ")
@@ -52,11 +57,12 @@ class MaintenanceAlarmReceiver : BroadcastReceiver() {
             if (notes.isNotBlank()) append("\nNotes: ").append(notes)
         }
 
+        val notifTitle = if (isLubrication) "تنبيه موعد تشحيم • Lubrication Due" else "Maintenance Alert Today"
         val notif = NotificationCompat.Builder(context, MaintenanceAlarmScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_maintenance)
             .setColor(accentColor)
             .setSubText("07:45 AM • $type")
-            .setContentTitle("Maintenance Alert Today")
+            .setContentTitle(notifTitle)
             .setContentText(shortText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -83,6 +89,8 @@ class MaintenanceBootReceiver : BroadcastReceiver() {
                 val repo = MaintenanceRepository(context.applicationContext, AppDatabase.getInstance(context.applicationContext))
                 val tasks = repo.getPendingTasksWithReminders()
                 MaintenanceAlarmScheduler.rescheduleAll(context.applicationContext, tasks)
+                val lubes = repo.getLubricationRecords()
+                MaintenanceAlarmScheduler.rescheduleAllLubrication(context.applicationContext, lubes)
             } finally {
                 pending.finish()
             }

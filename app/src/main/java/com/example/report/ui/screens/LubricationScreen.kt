@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.example.report.data.model.EquipmentItem
 import com.example.report.data.model.LubricationRecord
 import com.example.report.data.repository.MaintenanceRepository
+import com.example.report.data.service.MaintenanceAlarmScheduler
 import com.example.report.data.service.PdfService
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.EmptyStateCard
@@ -789,28 +790,28 @@ fun LubricationScreen(
 
                                         scope.launch {
                                             try {
-                                                repository.saveLubrication(
-                                                    LubricationRecord(
-                                                        tag = eq.tag,
-                                                        equipmentName = eq.description,
-                                                        bearingFront = frontBearing.trim(),
-                                                        bearingRear = rearBearing.trim(),
-                                                        intervalHours = hrs,
-                                                        lastGreaseAt = existing?.lastGreaseAt.orEmpty(),
-                                                        totalQuantityGrams = totalG,
-                                                        doseQuantityGrams = doseG,
-                                                        totalDoses = totalD,
-                                                        completedDoses = (existing?.completedDoses ?: 0).coerceAtMost(totalD),
-                                                        doseIntervalHours = gapH,
-                                                        firstDoseAt = existing?.firstDoseAt.orEmpty(),
-                                                        secondDoseAt = existing?.secondDoseAt.orEmpty(),
-                                                        nextDoseAt = updatedNext,
-                                                        doseHistory = existing?.doseHistory.orEmpty(),
-                                                    ),
+                                                val savedRec = LubricationRecord(
+                                                    tag = eq.tag,
+                                                    equipmentName = eq.description,
+                                                    bearingFront = frontBearing.trim(),
+                                                    bearingRear = rearBearing.trim(),
+                                                    intervalHours = hrs,
+                                                    lastGreaseAt = existing?.lastGreaseAt.orEmpty(),
+                                                    totalQuantityGrams = totalG,
+                                                    doseQuantityGrams = doseG,
+                                                    totalDoses = totalD,
+                                                    completedDoses = (existing?.completedDoses ?: 0).coerceAtMost(totalD),
+                                                    doseIntervalHours = gapH,
+                                                    firstDoseAt = existing?.firstDoseAt.orEmpty(),
+                                                    secondDoseAt = existing?.secondDoseAt.orEmpty(),
+                                                    nextDoseAt = updatedNext,
+                                                    doseHistory = existing?.doseHistory.orEmpty(),
                                                 )
+                                                repository.saveLubrication(savedRec)
+                                                MaintenanceAlarmScheduler.scheduleLubricationReminder(ctx, savedRec)
                                                 loadRecords()
                                                 lookup(eq.tag)
-                                                snackbarHostState.showSnackbar("Lubrication schedule saved.")
+                                                snackbarHostState.showSnackbar("Lubrication schedule saved & 7:45 AM alert scheduled.")
                                             } catch (e: Exception) {
                                                 lubeShakeKey++
                                                 FeedbackHelper.playErrorSoundAndHaptic(ctx)
@@ -849,10 +850,13 @@ fun LubricationScreen(
                                             onClick = {
                                                 scope.launch {
                                                     repository.confirmLubrication(eq.tag)
+                                                    repository.getLubricationByTag(eq.tag)?.let {
+                                                        MaintenanceAlarmScheduler.scheduleLubricationReminder(ctx, it)
+                                                    }
                                                     loadRecords()
                                                     lookup(eq.tag)
                                                     FeedbackHelper.playSuccessChime()
-                                                    snackbarHostState.showSnackbar("Dose logged & next schedule updated.")
+                                                    snackbarHostState.showSnackbar("Dose logged & 7:45 AM reminder updated.")
                                                 }
                                             },
                                             modifier = Modifier
@@ -872,6 +876,7 @@ fun LubricationScreen(
                                                 onClick = {
                                                     scope.launch {
                                                         repository.resetLubricationCycle(eq.tag)
+                                                        MaintenanceAlarmScheduler.cancelLubricationReminder(ctx, eq.tag)
                                                         loadRecords()
                                                         lookup(eq.tag)
                                                         snackbarHostState.showSnackbar("Batch cycle reset for ${eq.tag}.")

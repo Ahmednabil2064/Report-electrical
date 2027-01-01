@@ -19,7 +19,7 @@ data class AppUiState(
     val equipment: List<EquipmentItem> = emptyList(),
     val employees: List<Employee> = emptyList(),
     val refreshToken: Int = 0,
-    val selectedTab: Int = 0,
+    val selectedTab: Int = 9,
 )
 
 class MainViewModel(

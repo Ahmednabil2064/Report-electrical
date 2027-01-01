@@ -9,9 +9,11 @@ import com.example.report.data.db.EquipmentEntity
 import com.example.report.data.db.EvaluationEntity
 import com.example.report.data.db.InsulationTestEntity
 import com.example.report.data.db.LubricationEntity
+import com.example.report.data.db.MotorMapEntity
 import com.example.report.data.db.ReportEntity
 import com.example.report.data.db.ReportTechnicianEntity
 import com.example.report.data.db.ScheduledTaskEntity
+import com.example.report.data.db.ThermalInspectionEntity
 import com.example.report.data.db.VibrationRecordEntity
 import com.example.report.data.db.WorkCategoryEntity
 import com.example.report.data.model.AttendanceRecord
@@ -24,10 +26,14 @@ import com.example.report.data.model.InsulationTestRecord
 import com.example.report.data.model.IsoMachineGroup
 import com.example.report.data.model.LubricationRecord
 import com.example.report.data.model.MaintenanceReport
+import com.example.report.data.model.MotorMapRecord
 import com.example.report.data.model.ReportTechnician
 import com.example.report.data.model.ResistanceUnit
 import com.example.report.data.model.ScheduledTask
 import com.example.report.data.model.ScheduledTaskType
+import com.example.report.data.model.ThermalInspection
+import com.example.report.data.model.ThermalStatus
+import com.example.report.data.model.ThermalTargetType
 import com.example.report.data.model.VibrationRecord
 import com.example.report.data.model.VibrationZone
 import com.example.report.data.model.WorkCategory
@@ -731,6 +737,105 @@ class MaintenanceRepository(
         db.scheduledTaskDao().deleteById(id)
     }
 
+    // ---------- Thermal Imaging Inspections ----------
+    suspend fun getAllThermalInspections(): List<ThermalInspection> = withContext(Dispatchers.IO) {
+        db.thermalInspectionDao().getAll().map { it.toModel() }
+    }
+
+    suspend fun getThermalAlertItems(): List<ThermalInspection> = withContext(Dispatchers.IO) {
+        db.thermalInspectionDao().getAlertItems().map { it.toModel() }
+    }
+
+    suspend fun saveThermalInspection(item: ThermalInspection): Long = withContext(Dispatchers.IO) {
+        val now = nowIso()
+        db.thermalInspectionDao().upsert(
+            ThermalInspectionEntity(
+                id = item.id,
+                inspectionDate = item.inspectionDate.trim(),
+                equipmentTag = item.equipmentTag.trim(),
+                equipmentName = item.equipmentName.trim(),
+                location = item.location.trim(),
+                powerRating = item.powerRating.trim(),
+                targetType = item.targetType.key,
+                maxTempC = item.maxTempC.trim(),
+                ambientTempC = item.ambientTempC.trim(),
+                status = item.status.key,
+                engineerName = item.engineerName.trim(),
+                photoPaths = json.encodeToString(item.photoPaths.filter { it.isNotBlank() }),
+                notes = item.notes.trim(),
+                createdAt = item.createdAt.ifBlank { now },
+                updatedAt = now,
+            ),
+        )
+    }
+
+    suspend fun deleteThermalInspection(id: Long) = withContext(Dispatchers.IO) {
+        db.thermalInspectionDao().deleteById(id)
+    }
+
+    // ---------- Map of Motor ----------
+    suspend fun getAllMotorMaps(): List<MotorMapRecord> = withContext(Dispatchers.IO) {
+        db.motorMapDao().getAll().map { it.toModel() }
+    }
+
+    suspend fun getMotorMapBySerial(serial: String): MotorMapRecord? = withContext(Dispatchers.IO) {
+        db.motorMapDao().getBySerial(serial.trim())?.toModel()
+    }
+
+    suspend fun findMotorsByTag(tag: String): List<MotorMapRecord> = withContext(Dispatchers.IO) {
+        val cleaned = tag.trim()
+        if (cleaned.isEmpty()) return@withContext emptyList()
+        db.motorMapDao().findByTag(cleaned).map { it.toModel() }
+            .filter { m -> m.linkedTags.any { it.contains(cleaned, ignoreCase = true) } }
+    }
+
+    suspend fun saveMotorMap(motor: MotorMapRecord) = withContext(Dispatchers.IO) {
+        val now = nowIso()
+        val cleanedTags = motor.linkedTags
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(MotorMapRecord.MAX_LINKED_TAGS)
+        db.motorMapDao().upsert(
+            MotorMapEntity(
+                serialNumber = motor.serialNumber.trim(),
+                kw = motor.kw.trim(),
+                voltage = motor.voltage.trim(),
+                amps = motor.amps.trim(),
+                rpm = motor.rpm.trim(),
+                frame = motor.frame.trim(),
+                make = motor.make.trim(),
+                bearingDe = motor.bearingDe.trim(),
+                bearingNde = motor.bearingNde.trim(),
+                linkedTags = json.encodeToString(cleanedTags),
+                notes = motor.notes.trim(),
+                createdAt = motor.createdAt.ifBlank { now },
+                updatedAt = now,
+            ),
+        )
+    }
+
+    suspend fun deleteMotorMap(serialNumber: String) = withContext(Dispatchers.IO) {
+        db.motorMapDao().deleteBySerial(serialNumber.trim())
+    }
+
+    suspend fun getReportsForMotor(serialNumber: String, linkedTags: List<String>): List<MaintenanceReport> =
+        withContext(Dispatchers.IO) {
+            val map = linkedMapOf<Long, ReportEntity>()
+            if (serialNumber.isNotBlank()) {
+                db.reportDao().getByMotorSerial(serialNumber.trim()).forEach { map[it.id] = it }
+            }
+            linkedTags.filter { it.isNotBlank() }.forEach { tag ->
+                db.reportDao().getByEquipmentTag(tag.trim()).forEach { map[it.id] = it }
+            }
+            val sorted = map.values.sortedWith(
+                compareByDescending<ReportEntity> { it.reportDate }
+                    .thenByDescending { it.dailySeq }
+                    .thenByDescending { it.id },
+            )
+            hydrateReports(sorted)
+        }
+
     // ---------- Work Categories ----------
     suspend fun getWorkCategories(): List<WorkCategory> = withContext(Dispatchers.IO) {
         db.workCategoryDao().getAll().map {
@@ -1182,6 +1287,40 @@ class MaintenanceRepository(
         notes = notes,
         isCompleted = isCompleted == 1,
         reminderEnabled = reminderEnabled == 1,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+
+    private fun ThermalInspectionEntity.toModel() = ThermalInspection(
+        id = id,
+        inspectionDate = inspectionDate,
+        equipmentTag = equipmentTag,
+        equipmentName = equipmentName,
+        location = location,
+        powerRating = powerRating,
+        targetType = ThermalTargetType.fromKey(targetType),
+        maxTempC = maxTempC,
+        ambientTempC = ambientTempC,
+        status = ThermalStatus.fromKey(status),
+        engineerName = engineerName,
+        photoPaths = decodeStringList(photoPaths),
+        notes = notes,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+
+    private fun MotorMapEntity.toModel() = MotorMapRecord(
+        serialNumber = serialNumber,
+        kw = kw,
+        voltage = voltage,
+        amps = amps,
+        rpm = rpm,
+        frame = frame,
+        make = make,
+        bearingDe = bearingDe,
+        bearingNde = bearingNde,
+        linkedTags = decodeStringList(linkedTags),
+        notes = notes,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

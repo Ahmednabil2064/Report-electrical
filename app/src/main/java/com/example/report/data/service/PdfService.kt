@@ -29,8 +29,11 @@ import com.example.report.data.model.InsulationReading
 import com.example.report.data.model.InsulationTestRecord
 import com.example.report.data.model.LubricationRecord
 import com.example.report.data.model.MaintenanceReport
+import com.example.report.data.model.MotorMapRecord
 import com.example.report.data.model.ScheduledTask
 import com.example.report.data.model.ShiftCycle
+import com.example.report.data.model.ThermalInspection
+import com.example.report.data.model.ThermalStatus
 import com.example.report.data.model.VibrationRecord
 import com.example.report.data.model.VibrationThresholds
 import com.example.report.data.model.VibrationZone
@@ -260,7 +263,13 @@ class PdfService(private val context: Context) {
         pb.canvas.drawRoundRect(RectF(cardRight - 8f - wtW, startY + 5f, cardRight - 8f, startY + 19f), 4f, 4f, fillPaint(r.workType.colorHex.toInt()))
         pb.canvas.drawText(wtText, cardRight - 14f - wtW + 12f, startY + 15f, wtPaint)
 
-        val titleStr = "${r.equipmentTag} — ${r.equipmentName}"
+        val titleStr = when {
+            r.equipmentTag.isNotBlank() && r.equipmentName.isNotBlank() && r.equipmentName != r.equipmentTag ->
+                "${r.equipmentTag} — ${r.equipmentName}"
+            r.equipmentTag.isNotBlank() -> r.equipmentTag
+            r.equipmentName.isNotBlank() -> r.equipmentName
+            else -> "General Work • عمل عام (بدون معدة)"
+        }
         val titleMax = (cardRight - wtW - 22f) - (cardLeft + seqW + 16f)
         val titleShown = ellipsize(titleStr, textPaint(9f, colorText, bold = true), titleMax)
         pb.canvas.drawText(titleShown, cardLeft + seqW + 16f, startY + 15.5f, textPaint(9f, colorText, bold = true))
@@ -1398,6 +1407,227 @@ class PdfService(private val context: Context) {
         drawSignatures(pb, "Maintenance Planner", "Section Head (Electrical)")
         pb.finish()
         writeDoc(doc, "PM_Schedule_$today.pdf")
+    }
+
+    // ---------- Thermal Imaging PDF Report ----------
+    private fun decodeScaledBitmap(path: String, maxDim: Int = 900): Bitmap? {
+        val file = File(path)
+        if (!file.exists()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w <= 0 || h <= 0) return null
+            var sample = 1
+            while ((w / sample) > maxDim || (h / sample) > maxDim) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(path, opts)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun generateThermalReportPdf(
+        inspections: List<ThermalInspection>,
+        titleOverride: String? = null,
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        val today = MaintenanceRepository.todayKey()
+        val alertCount = inspections.count { it.status != ThermalStatus.NORMAL }
+        drawHeader(
+            pb = pb,
+            title = titleOverride ?: "Thermal Imaging Report • تقرير التصوير الحراري",
+            subtitle = "Electrical Motors, Feeders, Drives & Panels Inspection • ${inspections.size} records",
+            badgeText = if (alertCount > 0) "$alertCount ALERTS" else "${inspections.size} ITEMS",
+        )
+
+        if (inspections.isEmpty()) {
+            val box = RectF(margin, pb.y, pageW - margin, pb.y + 44f)
+            pb.canvas.drawRoundRect(box, 6f, 6f, fillPaint(colorSlate))
+            pb.canvas.drawText(
+                "No thermal inspection records found.",
+                margin + 16f,
+                pb.y + 26f,
+                textPaint(10f, colorMuted, bold = true),
+            )
+            pb.y += 56f
+        } else {
+            inspections.forEachIndexed { idx, item ->
+                val photos = item.photoPaths.filter { File(it).exists() }
+                val photoRows = if (photos.isEmpty()) 0 else (photos.size + 1) / 2
+                val photoGridH = photoRows * 158f
+                val notesLayout = if (item.notes.isNotBlank()) {
+                    staticLayout("ملاحظات / Notes: ${item.notes}", textPaint(8f, colorText), (contentW - 28f).toInt())
+                } else null
+                val cardHeadAndMetaH = 88f + (if (notesLayout != null) notesLayout.height + 14f else 0f)
+                pb.ensureSpace((cardHeadAndMetaH + if (photoRows > 0) 158f else 0f).coerceAtMost(pageH - margin * 2f - footerReserve - 20f))
+
+                val statusColor = item.status.colorHex.toInt()
+                // Header strip
+                val barRect = RectF(margin, pb.y, pageW - margin, pb.y + 26f)
+                pb.canvas.drawRoundRect(barRect, 5f, 5f, fillPaint(colorPrimary))
+                val nameTitle = buildString {
+                    append("#${idx + 1}  ")
+                    if (item.equipmentTag.isNotBlank()) append("[${item.equipmentTag}] ")
+                    append(item.equipmentName)
+                }
+                val sText = "${item.status.labelEn} • ${item.status.labelAr}"
+                val sPaint = textPaint(7.2f, Color.WHITE, bold = true)
+                val sW = sPaint.measureText(sText) + 14f
+                pb.canvas.drawRoundRect(
+                    RectF(pageW - margin - 8f - sW, pb.y + 5f, pageW - margin - 8f, pb.y + 21f),
+                    4f,
+                    4f,
+                    fillPaint(statusColor),
+                )
+                pb.canvas.drawText(sText, pageW - margin - 1f - sW, pb.y + 15.5f, sPaint)
+                pb.canvas.drawText(
+                    ellipsize(nameTitle, textPaint(9.2f, Color.WHITE, bold = true), contentW - sW - 30f),
+                    margin + 10f,
+                    pb.y + 16.5f,
+                    textPaint(9.2f, Color.WHITE, bold = true),
+                )
+                pb.y += 30f
+
+                // Clear metadata grid: Equipment Name, Location, Power, Target Type, Date, Temps, Engineer
+                val metaPairs = listOf(
+                    "اسم المعدة / Equipment" to item.equipmentName,
+                    "الموقع / Location" to item.location.ifBlank { "-" },
+                    "القدرة / Power" to item.powerRating.ifBlank { "-" },
+                    "الفئة / Type" to "${item.targetType.labelAr} (${item.targetType.labelEn})",
+                    "التاريخ / Date" to item.inspectionDate,
+                    "المهندس المختص / Engineer" to item.engineerName.ifBlank { "-" },
+                )
+                drawSpecWrap(pb, metaPairs)
+
+                if (item.maxTempC.isNotBlank() || item.ambientTempC.isNotBlank()) {
+                    pb.ensureSpace(22f)
+                    val tempStr = buildString {
+                        if (item.maxTempC.isNotBlank()) append("Max Temp: ${item.maxTempC} °C")
+                        if (item.maxTempC.isNotBlank() && item.ambientTempC.isNotBlank()) append("   |   ")
+                        if (item.ambientTempC.isNotBlank()) append("Ambient: ${item.ambientTempC} °C")
+                    }
+                    pb.canvas.drawRoundRect(RectF(margin, pb.y, pageW - margin, pb.y + 18f), 4f, 4f, fillPaint(Color.parseColor("#FEF3C7")))
+                    pb.canvas.drawText(tempStr, margin + 10f, pb.y + 12.5f, textPaint(8f, Color.parseColor("#92400E"), bold = true))
+                    pb.y += 24f
+                }
+
+                if (notesLayout != null) {
+                    val nbH = notesLayout.height + 10f
+                    pb.ensureSpace(nbH + 6f)
+                    pb.canvas.drawRoundRect(RectF(margin, pb.y, pageW - margin, pb.y + nbH), 4f, 4f, fillPaint(Color.parseColor("#FFFBEB")))
+                    pb.canvas.drawRoundRect(RectF(margin, pb.y, pageW - margin, pb.y + nbH), 4f, 4f, strokePaint(Color.parseColor("#FDE68A"), 0.7f))
+                    pb.canvas.save()
+                    pb.canvas.translate(margin + 10f, pb.y + 5f)
+                    notesLayout.draw(pb.canvas)
+                    pb.canvas.restore()
+                    pb.y += nbH + 8f
+                }
+
+                // Thermal Photos Grid (2 columns, preserving aspect ratio)
+                if (photos.isNotEmpty()) {
+                    val gap = 10f
+                    val colW = (contentW - gap) / 2f
+                    val cellH = 148f
+                    photos.chunked(2).forEachIndexed { rIdx, pair ->
+                        pb.ensureSpace(cellH + 14f)
+                        pair.forEachIndexed { cIdx, path ->
+                            val left = margin + cIdx * (colW + gap)
+                            val frame = RectF(left, pb.y, left + colW, pb.y + cellH)
+                            pb.canvas.drawRoundRect(frame, 6f, 6f, fillPaint(colorSlate))
+                            pb.canvas.drawRoundRect(frame, 6f, 6f, strokePaint(colorBorder, 0.8f))
+                            val bmp = decodeScaledBitmap(path)
+                            if (bmp != null) {
+                                val pad = 4f
+                                val availW = colW - pad * 2f
+                                val availH = cellH - pad * 2f - 12f
+                                val scale = minOf(availW / bmp.width.toFloat(), availH / bmp.height.toFloat())
+                                val drawW = bmp.width * scale
+                                val drawH = bmp.height * scale
+                                val dx = left + pad + (availW - drawW) / 2f
+                                val dy = pb.y + pad + (availH - drawH) / 2f
+                                pb.canvas.drawBitmap(bmp, null, RectF(dx, dy, dx + drawW, dy + drawH), null)
+                                bmp.recycle()
+                            }
+                            pb.canvas.drawText(
+                                "Thermal Photo ${rIdx * 2 + cIdx + 1}",
+                                left + 8f,
+                                pb.y + cellH - 4.5f,
+                                textPaint(6.8f, colorMuted, bold = true),
+                            )
+                        }
+                        pb.y += cellH + 10f
+                    }
+                }
+                pb.y += 10f
+                pb.canvas.drawLine(margin, pb.y, pageW - margin, pb.y, strokePaint(colorBorder, 0.6f))
+                pb.y += 12f
+            }
+        }
+
+        drawSignatures(pb, "Thermal Inspection Engineer • المهندس المختص", "Section Head (Electrical)")
+        pb.finish()
+        val safeName = if (inspections.size == 1) {
+            "Thermal_${inspections.first().equipmentName.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)}_${inspections.first().inspectionDate}.pdf"
+        } else {
+            "Thermal_Report_$today.pdf"
+        }
+        writeDoc(doc, safeName)
+    }
+
+    // ---------- Map of Motor PDF Report ----------
+    suspend fun generateMotorMapPdf(
+        motors: List<MotorMapRecord>,
+    ): File = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        val pb = PageBuilder(doc)
+        val today = MaintenanceRepository.todayKey()
+        drawHeader(
+            pb = pb,
+            title = "Map of Motor • خارطة المحركات",
+            subtitle = "Motor Serial Number Registry & Linked Equipment Tags • ${motors.size} motors",
+            badgeText = "${motors.size} MOTORS",
+        )
+        motors.forEachIndexed { idx, m ->
+            pb.ensureSpace(92f)
+            val head = RectF(margin, pb.y, pageW - margin, pb.y + 22f)
+            pb.canvas.drawRoundRect(head, 5f, 5f, fillPaint(colorPrimary))
+            pb.canvas.drawText(
+                "#${idx + 1}  S/N: ${m.serialNumber}",
+                margin + 10f,
+                pb.y + 14.5f,
+                textPaint(9f, colorGold, bold = true),
+            )
+            val tagCountText = "${m.linkedTags.size} Linked Tag(s)"
+            val tw = textPaint(7.2f, Color.WHITE, bold = true).measureText(tagCountText)
+            pb.canvas.drawText(tagCountText, pageW - margin - 10f - tw, pb.y + 14f, textPaint(7.2f, Color.WHITE, bold = true))
+            pb.y += 26f
+            drawSpecWrap(
+                pb,
+                listOf(
+                    "Power" to m.kw.takeIf { it.isNotBlank() }?.let { "$it kW" }.orEmpty(),
+                    "Voltage" to m.voltage.takeIf { it.isNotBlank() }?.let { "${it}V" }.orEmpty(),
+                    "Current" to m.amps.takeIf { it.isNotBlank() }?.let { "${it}A" }.orEmpty(),
+                    "Speed" to m.rpm.takeIf { it.isNotBlank() }?.let { "$it RPM" }.orEmpty(),
+                    "Frame" to m.frame,
+                    "Make" to m.make,
+                ),
+            )
+            if (m.linkedTags.isNotEmpty()) {
+                val tl = staticLayout("Linked Tags / أرقام التاج المرتبطة: ${m.linkedTags.joinToString("  •  ")}", textPaint(8f, colorPrimary, bold = true), contentW.toInt() - 16)
+                pb.ensureSpace(tl.height + 10f)
+                pb.canvas.save()
+                pb.canvas.translate(margin + 6f, pb.y)
+                tl.draw(pb.canvas)
+                pb.canvas.restore()
+                pb.y += tl.height + 10f
+            }
+        }
+        drawSignatures(pb, "Electrical Maintenance Engineer", "Section Head (Electrical)")
+        pb.finish()
+        writeDoc(doc, "Map_Of_Motor_$today.pdf")
     }
 
     // ---------- Sharing Helpers ----------

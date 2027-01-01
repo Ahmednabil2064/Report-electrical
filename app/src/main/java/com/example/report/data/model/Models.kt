@@ -197,7 +197,12 @@ data class MaintenanceReport(
     val housekeepingCompliance: Int = 100,
 ) {
     val allEquipment: List<EquipmentRef>
-        get() = listOf(EquipmentRef(equipmentTag, equipmentName)) + additionalEquipment.filter { it.tag.isNotBlank() }
+        get() = buildList {
+            if (equipmentTag.isNotBlank() || equipmentName.isNotBlank()) {
+                add(EquipmentRef(equipmentTag, equipmentName))
+            }
+            addAll(additionalEquipment.filter { it.tag.isNotBlank() || it.name.isNotBlank() })
+        }
 }
 
 data class EmployeeEvaluation(
@@ -483,6 +488,111 @@ data class ScheduledTask(
     val reminderEnabled: Boolean = true,
     val createdAt: String = "",
     val updatedAt: String = "",
+)
+
+// ---------- Thermal Imaging Inspections ----------
+enum class ThermalTargetType(
+    val key: String,
+    val labelEn: String,
+    val labelAr: String,
+    val colorHex: Long,
+) {
+    MOTOR("MOTOR", "Motor", "محرك", 0xFF0284C7),
+    FEEDER("FEEDER", "Feeder", "فيدر تغذية", 0xFF7C3AED),
+    DRIVE("DRIVE", "Drive / VFD", "درايف", 0xFF0D9488),
+    PANEL("PANEL", "Switchgear / Panel", "لوحة كهربائية", 0xFFD97706),
+    OTHER("OTHER", "Other", "أخرى", 0xFF64748B);
+
+    val color: Color get() = Color(colorHex)
+
+    companion object {
+        fun fromKey(key: String): ThermalTargetType =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: MOTOR
+    }
+}
+
+enum class ThermalStatus(
+    val key: String,
+    val labelEn: String,
+    val labelAr: String,
+    val colorHex: Long,
+) {
+    NORMAL("NORMAL", "Normal", "طبيعي", 0xFF16A34A),
+    WARNING("WARNING", "Warning", "تحذير حرارة", 0xFFD97706),
+    CRITICAL("CRITICAL", "Critical", "حرج — ساخن جداً", 0xFFDC2626);
+
+    val color: Color get() = Color(colorHex)
+
+    companion object {
+        fun fromKey(key: String): ThermalStatus =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: NORMAL
+    }
+}
+
+data class ThermalInspection(
+    val id: Long = 0L,
+    val inspectionDate: String,
+    val equipmentTag: String = "",
+    val equipmentName: String,
+    val location: String = "",
+    val powerRating: String = "",
+    val targetType: ThermalTargetType = ThermalTargetType.MOTOR,
+    val maxTempC: String = "",
+    val ambientTempC: String = "",
+    val status: ThermalStatus = ThermalStatus.NORMAL,
+    val engineerName: String = "",
+    val photoPaths: List<String> = emptyList(),
+    val notes: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+// ---------- Map of Motor ----------
+data class MotorMapRecord(
+    val serialNumber: String,
+    val kw: String = "",
+    val voltage: String = "",
+    val amps: String = "",
+    val rpm: String = "",
+    val frame: String = "",
+    val make: String = "",
+    val bearingDe: String = "",
+    val bearingNde: String = "",
+    val linkedTags: List<String> = emptyList(),
+    val notes: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = "",
+) {
+    val quickSpecSummary: String
+        get() = buildList {
+            if (kw.isNotBlank()) add("$kw kW")
+            if (voltage.isNotBlank()) add("${voltage}V")
+            if (amps.isNotBlank()) add("${amps}A")
+            if (rpm.isNotBlank()) add("$rpm RPM")
+            if (frame.isNotBlank()) add("Frame $frame")
+        }.joinToString(" • ")
+
+    companion object {
+        const val MAX_LINKED_TAGS = 10
+    }
+}
+
+// ---------- Home Dashboard Live Alert Item ----------
+enum class AlertSeverity(val colorHex: Long) {
+    INFO(0xFF0284C7),
+    WARNING(0xFFD97706),
+    CRITICAL(0xFFDC2626);
+
+    val color: Color get() = Color(colorHex)
+}
+
+data class HomeAlertItem(
+    val id: String,
+    val targetTab: Int,
+    val moduleLabel: String,
+    val title: String,
+    val subtitle: String,
+    val severity: AlertSeverity,
 )
 
 private val ARABIC_REGEX =

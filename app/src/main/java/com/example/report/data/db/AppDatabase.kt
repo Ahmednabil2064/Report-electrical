@@ -20,8 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VibrationRecordEntity::class,
         InsulationTestEntity::class,
         ScheduledTaskEntity::class,
+        ThermalInspectionEntity::class,
+        MotorMapEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,6 +38,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun vibrationDao(): VibrationDao
     abstract fun insulationTestDao(): InsulationTestDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
+    abstract fun thermalInspectionDao(): ThermalInspectionDao
+    abstract fun motorMapDao(): MotorMapDao
 
     companion object {
         @Volatile
@@ -172,6 +176,57 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `thermal_inspections` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `inspection_date` TEXT NOT NULL,
+                        `equipment_tag` TEXT NOT NULL DEFAULT '',
+                        `equipment_name` TEXT NOT NULL,
+                        `location` TEXT NOT NULL DEFAULT '',
+                        `power_rating` TEXT NOT NULL DEFAULT '',
+                        `target_type` TEXT NOT NULL DEFAULT 'MOTOR',
+                        `max_temp_c` TEXT NOT NULL DEFAULT '',
+                        `ambient_temp_c` TEXT NOT NULL DEFAULT '',
+                        `status` TEXT NOT NULL DEFAULT 'NORMAL',
+                        `engineer_name` TEXT NOT NULL DEFAULT '',
+                        `photo_paths` TEXT NOT NULL DEFAULT '[]',
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `created_at` TEXT NOT NULL,
+                        `updated_at` TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_thermal_inspections_inspection_date` ON `thermal_inspections` (`inspection_date`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_thermal_inspections_equipment_tag` ON `thermal_inspections` (`equipment_tag`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_thermal_inspections_status` ON `thermal_inspections` (`status`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `motor_map` (
+                        `serial_number` TEXT NOT NULL,
+                        `kw` TEXT NOT NULL DEFAULT '',
+                        `voltage` TEXT NOT NULL DEFAULT '',
+                        `amps` TEXT NOT NULL DEFAULT '',
+                        `rpm` TEXT NOT NULL DEFAULT '',
+                        `frame` TEXT NOT NULL DEFAULT '',
+                        `make` TEXT NOT NULL DEFAULT '',
+                        `bearing_de` TEXT NOT NULL DEFAULT '',
+                        `bearing_nde` TEXT NOT NULL DEFAULT '',
+                        `linked_tags` TEXT NOT NULL DEFAULT '[]',
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `created_at` TEXT NOT NULL,
+                        `updated_at` TEXT NOT NULL,
+                        PRIMARY KEY(`serial_number`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_motor_map_linked_tags` ON `motor_map` (`linked_tags`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -179,7 +234,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cement_maint_v1.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

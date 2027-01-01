@@ -80,8 +80,11 @@ interface ReportDao {
     @Query("SELECT COUNT(*) FROM reports")
     suspend fun countAll(): Int
 
-    @Query("SELECT DISTINCT equipment_tag FROM reports ORDER BY equipment_tag ASC")
+    @Query("SELECT DISTINCT equipment_tag FROM reports WHERE TRIM(equipment_tag) != '' ORDER BY equipment_tag ASC")
     suspend fun getTagsWithReports(): List<String>
+
+    @Query("SELECT * FROM reports WHERE LOWER(motor_serial_number) = LOWER(:serial) ORDER BY report_date DESC, daily_seq DESC, id DESC")
+    suspend fun getByMotorSerial(serial: String): List<ReportEntity>
 
     @Insert
     suspend fun insert(report: ReportEntity): Long
@@ -239,3 +242,43 @@ interface ScheduledTaskDao {
     @Query("DELETE FROM maintenance_schedule WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface ThermalInspectionDao {
+    @Query("SELECT * FROM thermal_inspections ORDER BY inspection_date DESC, id DESC LIMIT 200")
+    suspend fun getAll(): List<ThermalInspectionEntity>
+
+    @Query("SELECT * FROM thermal_inspections WHERE status IN ('WARNING', 'CRITICAL') ORDER BY inspection_date DESC, id DESC")
+    suspend fun getAlertItems(): List<ThermalInspectionEntity>
+
+    @Query("SELECT COUNT(*) FROM thermal_inspections")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ThermalInspectionEntity): Long
+
+    @Query("DELETE FROM thermal_inspections WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface MotorMapDao {
+    @Query("SELECT * FROM motor_map ORDER BY updated_at DESC, serial_number ASC")
+    suspend fun getAll(): List<MotorMapEntity>
+
+    @Query("SELECT * FROM motor_map WHERE LOWER(serial_number) = LOWER(:serial) LIMIT 1")
+    suspend fun getBySerial(serial: String): MotorMapEntity?
+
+    @Query("SELECT * FROM motor_map WHERE LOWER(linked_tags) LIKE '%' || LOWER(:tag) || '%' ORDER BY serial_number ASC")
+    suspend fun findByTag(tag: String): List<MotorMapEntity>
+
+    @Query("SELECT COUNT(*) FROM motor_map")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: MotorMapEntity)
+
+    @Query("DELETE FROM motor_map WHERE serial_number = :serial")
+    suspend fun deleteBySerial(serial: String)
+}
+

@@ -339,11 +339,6 @@ fun DailyReportsScreen(
         val equipName = equipNameText.trim().ifEmpty { tag }
         val details = detailsText.trim()
 
-        if (tag.isEmpty()) {
-            FeedbackHelper.playErrorSoundAndHaptic(context)
-            scope.launch { snackbarHostState.showSnackbar("Please select or enter an Equipment Tag Number.") }
-            return
-        }
         if (details.isEmpty()) {
             FeedbackHelper.playErrorSoundAndHaptic(context)
             scope.launch { snackbarHostState.showSnackbar("Please enter maintenance work details (English or Arabic).") }
@@ -698,7 +693,7 @@ fun DailyReportsScreen(
 
                                     FormSectionHeader(
                                         step = "01",
-                                        title = "Equipment Identification",
+                                        title = "Equipment Identification (اختياري • Optional)",
                                         icon = Icons.Outlined.PrecisionManufacturing,
                                     )
                                     Spacer(Modifier.height(8.dp))
@@ -711,7 +706,7 @@ fun DailyReportsScreen(
                                                 selectedEquipment = match
                                                 if (match != null) equipNameText = match.description
                                             },
-                                            label = { Text("Tag No.") },
+                                            label = { Text("Tag No. (optional)") },
                                             placeholder = { Text("Select tag...") },
                                             trailingIcon = {
                                                 IconButton(
@@ -1445,16 +1440,29 @@ private fun DailyReportCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    TagChip(text = report.equipmentTag)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        report.equipmentName,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.TextDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (report.equipmentTag.isNotBlank()) {
+                        TagChip(text = report.equipmentTag)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            report.equipmentName.ifBlank { report.equipmentTag },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.TextDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (report.equipmentName.isNotBlank()) {
+                        Text(
+                            report.equipmentName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.PrimaryDeep,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        TagChip(text = "عام • بدون معدة", color = AppColors.TextSecondary)
+                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 WorkTypeBadge(workType = report.workType, compact = true)

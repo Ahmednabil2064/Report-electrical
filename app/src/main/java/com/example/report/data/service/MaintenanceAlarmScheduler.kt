@@ -10,8 +10,11 @@ import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import com.example.report.data.model.LubricationRecord
 import com.example.report.data.model.ScheduledTask
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 object MaintenanceAlarmScheduler {
@@ -22,9 +25,11 @@ object MaintenanceAlarmScheduler {
     const val EXTRA_TAG = "extra_tag"
     const val EXTRA_DATE = "extra_date"
     const val EXTRA_NOTES = "extra_notes"
+    const val EXTRA_IS_LUBRICATION = "extra_is_lubrication"
 
     const val REMINDER_HOUR = 7
     const val REMINDER_MINUTE = 45
+    private const val LUBE_REQUEST_OFFSET = 500_000_000
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -166,5 +171,125 @@ object MaintenanceAlarmScheduler {
     fun rescheduleAll(context: Context, tasks: List<ScheduledTask>) {
         ensureChannel(context)
         tasks.forEach { scheduleTaskReminder(context, it) }
+    }
+
+    /** Computes the yyyy-MM-dd date key when a lubrication record is next due. */
+    fun lubricationDueDateKey(record: LubricationRecord): String? {
+        val parsers = listOf(
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US),
+        )
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+        fun parseMs(raw: String): Long? = if (raw.isBlank()) null else {
+            parsers.firstNotNullOfOrNull { p -> try { p.parse(raw)?.time } catch (_: Exception) { null } }
+        }
+
+        val explicitNext = parseMs(record.nextDoseAt)
+        if (explicitNext != null) return dayFmt.format(Date(explicitNext))
+
+        val lastMs = parseMs(record.lastGreaseAt) ?: return null
+        val totalDoses = record.totalDoses.coerceAtLeast(1)
+        val inBatch = totalDoses > 1 && record.completedDoses in 1 until totalDoses
+        val targetHours = if (inBatch && record.doseIntervalHours > 0.0) {
+            record.doseIntervalHours
+        } else {
+            record.intervalHours
+        }
+        if (targetHours <= 0.0) return null
+        val dueMs = lastMs + (targetHours * 3600_000.0).toLong()
+        return dayFmt.format(Date(dueMs))
+    }
+
+    fun lubricationDueMillis(record: LubricationRecord): Long? {
+        val parsers = listOf(
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US),
+        )
+        fun parseMs(raw: String): Long? = if (raw.isBlank()) null else {
+            parsers.firstNotNullOfOrNull { p -> try { p.parse(raw)?.time } catch (_: Exception) { null } }
+        }
+        parseMs(record.nextDoseAt)?.let { return it }
+        val lastMs = parseMs(record.lastGreaseAt) ?: return null
+        val totalDoses = record.totalDoses.coerceAtLeast(1)
+        val inBatch = totalDoses > 1 && record.completedDoses in 1 until totalDoses
+        val targetHours = if (inBatch && record.doseIntervalHours > 0.0) {
+            record.doseIntervalHours
+        } else {
+            record.intervalHours
+        }
+        if (targetHours <= 0.0) return null
+        return lastMs + (targetHours * 3600_000.0).toLong()
+    }
+
+    fun scheduleLubricationReminder(context: Context, record: LubricationRecord) {
+        ensureChannel(context)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val dueDateKey = lubricationDueDateKey(record) ?: run {
+            cancelLubricationReminder(context, record.tag)
+            return
+        }
+        val triggerAt = triggerMillisForDate(dueDateKey) ?: return
+        if (triggerAt <= System.currentTimeMillis()) return
+
+        val totalDoses = record.totalDoses.coerceAtLeast(1)
+        val inBatch = totalDoses > 1 && record.completedDoses in 1 until totalDoses
+        val doseLabel = if (inBatch) {
+            "الجرعة ${record.completedDoses + 1}/$totalDoses"
+        } else {
+            "دورة تشحيم جديدة"
+        }
+        val intent = Intent(context, MaintenanceAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_IS_LUBRICATION, true)
+            putExtra(EXTRA_TASK_ID, (LUBE_REQUEST_OFFSET + (record.tag.hashCode() and 0x0FFFFFFF)).toLong())
+            putExtra(EXTRA_TITLE, "${record.equipmentName.ifBlank { record.tag }} — $doseLabel")
+            putExtra(EXTRA_TYPE, "Lubrication Due • موعد تشحيم")
+            putExtra(EXTRA_TAG, record.tag)
+            putExtra(EXTRA_DATE, dueDateKey)
+            putExtra(
+                EXTRA_NOTES,
+                buildString {
+                    if (record.doseQuantityGrams > 0.0) append("الكمية: ${record.doseQuantityGrams} g")
+                    if (record.bearingFront.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append("DE: ${record.bearingFront}")
+                    }
+                    if (record.bearingRear.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append("NDE: ${record.bearingRear}")
+                    }
+                },
+            )
+        }
+        val reqCode = LUBE_REQUEST_OFFSET + (record.tag.hashCode() and 0x0FFFFFFF)
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        } catch (_: SecurityException) {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        }
+    }
+
+    fun cancelLubricationReminder(context: Context, tag: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, MaintenanceAlarmReceiver::class.java)
+        val reqCode = LUBE_REQUEST_OFFSET + (tag.hashCode() and 0x0FFFFFFF)
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarmManager.cancel(pi)
+    }
+
+    fun rescheduleAllLubrication(context: Context, records: List<LubricationRecord>) {
+        ensureChannel(context)
+        records.forEach { scheduleLubricationReminder(context, it) }
     }
 }
