@@ -82,7 +82,9 @@ import com.example.report.data.service.PdfService
 import com.example.report.ui.components.AccordionSectionCard
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.FeedbackHelper
+import com.example.report.ui.components.GitHubUpdatesAccordionCard
 import com.example.report.ui.components.PdfActionsSheet
+import com.example.report.ui.components.SupabaseSyncAccordionCard
 import com.example.report.ui.components.TagChip
 import com.example.report.ui.components.TopBarExportActions
 import com.example.report.ui.components.errorShake
@@ -115,7 +117,7 @@ fun MasterDataScreen(
     var categories by remember { mutableStateOf<List<WorkCategory>>(emptyList()) }
     var menuExpanded by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
-    var backupPanelExpanded by remember { mutableStateOf(false) }
+    var activeToolPanel by remember { mutableStateOf<Int?>(null) }
 
     var empDialogState by remember { mutableStateOf<Pair<Boolean, Employee?>>(false to null) }
     var eqDialogState by remember { mutableStateOf<Pair<Boolean, EquipmentItem?>>(false to null) }
@@ -383,13 +385,13 @@ fun MasterDataScreen(
                 // On-Demand Animated Full ZIP Backup & Restore Panel
                 AccordionSectionCard(
                     title = "نسخة احتياطية كاملة (ZIP)",
-                    subtitle = if (backupBusy) "جاري المعالجة..." else "اضغط للمشاركة أو الحفظ أو الاستعادة بدون خدمات جوجل",
+                    subtitle = if (backupBusy) "جاري المعالجة..." else "اضغط للمشاركة أو الحفظ أو الاستعادة محلياً",
                     icon = Icons.Outlined.FolderZip,
                     accentColor = AppColors.Primary,
                     badgeText = if (backupBusy) "..." else "ZIP",
-                    expanded = backupPanelExpanded || backupBusy,
-                    onToggle = { if (!backupBusy) backupPanelExpanded = !backupPanelExpanded },
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 2.dp),
+                    expanded = activeToolPanel == 1 || backupBusy,
+                    onToggle = { if (!backupBusy) activeToolPanel = if (activeToolPanel == 1) null else 1 },
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
                     testTag = "master_backup_accordion",
                 ) {
                     Text(
@@ -461,6 +463,33 @@ fun MasterDataScreen(
                         }
                     }
                 }
+
+                // On-Demand Animated Supabase Cloud Sync Panel (auto-collapses others)
+                SupabaseSyncAccordionCard(
+                    expanded = activeToolPanel == 2,
+                    onToggle = { activeToolPanel = if (activeToolPanel == 2) null else 2 },
+                    repository = repository,
+                    onDataRestored = {
+                        onMasterDataUpdated()
+                        scope.launch { loadMeta() }
+                    },
+                    onShowMessage = { msg, isError ->
+                        if (isError) FeedbackHelper.playErrorSoundAndHaptic(context)
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    },
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
+                )
+
+                // On-Demand Animated GitHub Releases Updates Panel (auto-collapses others)
+                GitHubUpdatesAccordionCard(
+                    expanded = activeToolPanel == 3,
+                    onToggle = { activeToolPanel = if (activeToolPanel == 3) null else 3 },
+                    onShowMessage = { msg, isError ->
+                        if (isError) FeedbackHelper.playErrorSoundAndHaptic(context)
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    },
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
+                )
 
                 when (selectedSubTab) {
                     0 -> {

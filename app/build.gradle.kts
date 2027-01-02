@@ -1,10 +1,25 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+val envProps = Properties().apply {
+    val envFile = rootProject.file(".env")
+    if (envFile.exists() && envFile.isFile) {
+        envFile.inputStream().use { load(it) }
+    }
+}
+
+fun readConfigValue(key: String): String {
+    val raw = envProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: ""
+    return raw.trim().replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
 android {
@@ -19,6 +34,10 @@ android {
         versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "SUPABASE_URL", "\"${readConfigValue("SUPABASE_URL")}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${readConfigValue("SUPABASE_ANON_KEY")}\"")
+        buildConfigField("String", "GITHUB_REPO", "\"${readConfigValue("GITHUB_REPO")}\"")
     }
 
     signingConfigs {

@@ -464,15 +464,138 @@ object FullZipBackupManager {
             } ?: error("Unable to read JSON backup")
         }
 
-        val summary = restoreFromJsonString(context, db, rawJson, restoredMediaMap)
+        val summary = SupabaseAutoSyncCoordinator.runWithoutAutoSync {
+            restoreFromJsonString(context, db, rawJson, restoredMediaMap)
+        }
+        rescheduleReminders(context, repository)
+        summary
+    }
 
-        // Reschedule all local 7:45 AM reminders (PM + Lubrication) automatically
+    /** Restores a full compressed ZIP backup directly from a local [File] (used by Supabase sync). */
+    suspend fun restoreFromZipFile(
+        context: Context,
+        db: AppDatabase,
+        repository: MaintenanceRepository,
+        zipFile: File,
+    ): FullRestoreSummary = withContext(Dispatchers.IO) {
+        val restoredMediaMap = mutableMapOf<String, String>()
+        val mediaDir = File(context.filesDir, "restored_media").apply { mkdirs() }
+        val mediaDirCanonical = mediaDir.canonicalPath
+        var extractedJson: String? = null
+        val maxEntryBytes = 25L * 1024L * 1024L // 25 MB safety cap per archive entry
+
+        zipFile.inputStream().use { stream ->
+            ZipInputStream(BufferedInputStream(stream)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val name = entry.name.replace('\\', '/')
+                    if (!entry.isDirectory && !name.contains("..")) {
+                        if (name == DATA_ENTRY_NAME || (extractedJson == null && name.endsWith(".json", ignoreCase = true))) {
+                            extractedJson = readLimitedBytes(zis, maxEntryBytes).toString(Charsets.UTF_8)
+                        } else if (name.startsWith(MEDIA_PREFIX)) {
+                            val safeName = File(name).name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val outFile = File(mediaDir, safeName)
+                            if (outFile.canonicalPath.startsWith(mediaDirCanonical)) {
+                                FileOutputStream(outFile).use { fos ->
+                                    copyLimited(zis, fos, maxEntryBytes)
+                                }
+                                restoredMediaMap[name] = outFile.absolutePath
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+        }
+
+        val rawJson = extractedJson ?: error("ZIP file does not contain backup_data.json")
+        val summary = SupabaseAutoSyncCoordinator.runWithoutAutoSync {
+            restoreFromJsonString(context, db, rawJson, restoredMediaMap)
+        }
+        rescheduleReminders(context, repository)
+        summary
+    }
+
+    /** Restores directly from a raw `backup_data.json` string snapshot (JSON fallback from Supabase). */
+    suspend fun restoreFromJsonSnapshot(
+        context: Context,
+        db: AppDatabase,
+        repository: MaintenanceRepository,
+        rawJson: String,
+    ): FullRestoreSummary = withContext(Dispatchers.IO) {
+        val summary = SupabaseAutoSyncCoordinator.runWithoutAutoSync {
+            restoreFromJsonString(context, db, rawJson, emptyMap())
+        }
+        rescheduleReminders(context, repository)
+        summary
+    }
+
+    /** Extracts the UTF-8 `backup_data.json` payload from an already-generated backup ZIP. */
+    suspend fun extractBackupJsonFromZip(zipFile: File): String? = withContext(Dispatchers.IO) {
+        val maxJsonBytes = 10L * 1024L * 1024L
+        zipFile.inputStream().use { stream ->
+            ZipInputStream(BufferedInputStream(stream)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val name = entry.name.replace('\\', '/')
+                    if (!entry.isDirectory && !name.contains("..") && name == DATA_ENTRY_NAME) {
+                        return@withContext readLimitedBytes(zis, maxJsonBytes).toString(Charsets.UTF_8)
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+        }
+        null
+    }
+
+    /** Returns a compact Arabic summary of current record counts for cloud snapshot metadata. */
+    suspend fun buildQuickSummaryText(db: AppDatabase): String = withContext(Dispatchers.IO) {
+        val reports = db.reportDao().getAll().size
+        val equipment = db.equipmentDao().getAll().size
+        val employees = db.employeeDao().getAll().size
+        val contacts = db.contactMemberDao().getAll().size
+        buildString {
+            append("$reports تقرير • $equipment معدة • $employees موظف")
+            if (contacts > 0) append(" • $contacts جهة اتصال")
+        }
+    }
+
+    private suspend fun rescheduleReminders(
+        context: Context,
+        repository: MaintenanceRepository,
+    ) {
         val pendingTasks = runCatching { repository.getPendingTasksWithReminders() }.getOrDefault(emptyList())
         MaintenanceAlarmScheduler.rescheduleAll(context.applicationContext, pendingTasks)
         val lubes = runCatching { repository.getLubricationRecords() }.getOrDefault(emptyList())
         MaintenanceAlarmScheduler.rescheduleAllLubrication(context.applicationContext, lubes)
+    }
 
-        summary
+    private fun readLimitedBytes(input: InputStream, maxBytes: Long): ByteArray {
+        val buffer = ByteArray(8192)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) error("Backup entry exceeds safety size limit")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun copyLimited(input: InputStream, output: OutputStream, maxBytes: Long) {
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) error("Backup media file exceeds safety size limit")
+            output.write(buffer, 0, read)
+        }
     }
 
     private suspend fun restoreFromJsonString(

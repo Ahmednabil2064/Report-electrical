@@ -30,6 +30,9 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContactPhone
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -37,11 +40,15 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,11 +68,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.report.data.model.AlertSeverity
 import com.example.report.data.model.AttendanceStatus
 import com.example.report.data.model.Employee
@@ -74,7 +83,12 @@ import com.example.report.data.model.HomeAlertItem
 import com.example.report.data.model.ThermalStatus
 import com.example.report.data.model.VibrationZone
 import com.example.report.data.repository.MaintenanceRepository
+import com.example.report.data.service.AutoSyncPhase
+import com.example.report.data.service.GitHubReleaseInfo
+import com.example.report.data.service.GitHubReleaseUpdater
 import com.example.report.data.service.MaintenanceAlarmScheduler
+import com.example.report.data.service.SupabaseAutoSyncCoordinator
+import com.example.report.data.service.UpdateCheckResult
 import com.example.report.ui.components.BrandedTopBar
 import com.example.report.ui.components.SectionCard
 import com.example.report.ui.components.TagChip
@@ -130,6 +144,7 @@ fun HomeDashboardScreen(
     refreshToken: Int,
     onNavigateToTab: (Int) -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val todayKey = remember { MaintenanceRepository.todayKey() }
     val displayDate = remember {
@@ -138,6 +153,9 @@ fun HomeDashboardScreen(
 
     var loading by remember { mutableStateOf(true) }
     var snap by remember { mutableStateOf(DashboardSnapshot()) }
+    var availableUpdate by remember { mutableStateOf<GitHubReleaseInfo?>(GitHubReleaseUpdater.getCachedAvailableUpdate(context)) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    val autoSyncStatus by SupabaseAutoSyncCoordinator.status.collectAsStateWithLifecycle()
 
     suspend fun loadSnapshot() {
         loading = true
@@ -338,6 +356,13 @@ fun HomeDashboardScreen(
         loadSnapshot()
     }
 
+    LaunchedEffect(Unit) {
+        val result = GitHubReleaseUpdater.checkForUpdate(context, force = false)
+        if (result is UpdateCheckResult.Available) {
+            availableUpdate = result.release
+        }
+    }
+
     val totalAlerts = snap.alerts.size
     val criticalCount = snap.alerts.count { it.severity == AlertSeverity.CRITICAL }
 
@@ -500,6 +525,164 @@ fun HomeDashboardScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Dismissible GitHub Release Update Banner (shown only when a newer version is available)
+                val updateInfo = availableUpdate
+                if (updateInfo != null && updateInfo.isUpdateAvailable && !updateDismissed) {
+                    item(key = "home_update_banner") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_update_banner"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFFEFF6FF),
+                            border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2563EB).copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SystemUpdate,
+                                        contentDescription = "تحديث متوفر",
+                                        tint = Color(0xFF1D4ED8),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "تحديث متوفر (${updateInfo.tagName})",
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1E3A8A),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "اضغط للتحميل من GitHub Releases" +
+                                            if (updateInfo.formattedSizeMb.isNotBlank()) " • ${updateInfo.formattedSizeMb}" else "",
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 10.5.sp,
+                                        color = Color(0xFF1D4ED8),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Button(
+                                    onClick = { GitHubReleaseUpdater.openReleaseDownload(context, updateInfo) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("home_update_download_button"),
+                                ) {
+                                    Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("تحميل", fontFamily = CairoFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                                IconButton(
+                                    onClick = { updateDismissed = true },
+                                    modifier = Modifier.testTag("home_update_dismiss_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "إخفاء إشعار التحديث",
+                                        tint = Color(0xFF1E40AF),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live compact Supabase background sync indicator (only shown when actively syncing / queued / error)
+                if (autoSyncStatus.phase == AutoSyncPhase.SYNCING ||
+                    autoSyncStatus.phase == AutoSyncPhase.PENDING_DEBOUNCE ||
+                    autoSyncStatus.phase == AutoSyncPhase.WAITING_NETWORK ||
+                    autoSyncStatus.phase == AutoSyncPhase.ERROR
+                ) {
+                    item(key = "home_autosync_pill") {
+                        val isError = autoSyncStatus.phase == AutoSyncPhase.ERROR
+                        val isWaiting = autoSyncStatus.phase == AutoSyncPhase.WAITING_NETWORK
+                        val bg = when {
+                            isError -> Color(0xFFFEF2F2)
+                            isWaiting -> Color(0xFFFFFBEB)
+                            else -> Color(0xFFECFDF5)
+                        }
+                        val stroke = when {
+                            isError -> Color(0xFFFCA5A5)
+                            isWaiting -> Color(0xFFFCD34D)
+                            else -> Color(0xFF6EE7B7)
+                        }
+                        val fg = when {
+                            isError -> AppColors.ErrorText
+                            isWaiting -> Color(0xFF92400E)
+                            else -> Color(0xFF065F46)
+                        }
+                        val label = when (autoSyncStatus.phase) {
+                            AutoSyncPhase.SYNCING -> "جارٍ المزامنة التلقائية مع Supabase..."
+                            AutoSyncPhase.PENDING_DEBOUNCE -> "تم رصد تعديل — جاري التجهيز للمزامنة التلقائية..."
+                            AutoSyncPhase.WAITING_NETWORK -> "تعديلات محفوظة بانتظار توفر الإنترنت للمزامنة"
+                            AutoSyncPhase.ERROR -> "تعذرت المزامنة التلقائية — ستُعاد المحاولة"
+                            else -> ""
+                        }
+                        Surface(
+                            onClick = { onNavigateToTab(7) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = bg,
+                            border = BorderStroke(1.dp, stroke),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_autosync_status_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (autoSyncStatus.phase == AutoSyncPhase.SYNCING) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = fg,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isWaiting || isError) Icons.Outlined.CloudOff else Icons.Outlined.CloudUpload,
+                                        contentDescription = null,
+                                        tint = fg,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Text(
+                                    text = label,
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fg,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Interactive Status Hero Banner
                 item {
                     val hasAlerts = totalAlerts > 0

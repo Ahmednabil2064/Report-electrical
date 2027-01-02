@@ -44,6 +44,7 @@ import com.example.report.data.model.WorkCategory
 import com.example.report.data.model.WorkType
 import com.example.report.data.service.FullRestoreSummary
 import com.example.report.data.service.FullZipBackupManager
+import com.example.report.data.service.SupabaseAutoSyncCoordinator
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -102,33 +103,35 @@ class MaintenanceRepository(
     }
 
     suspend fun seedIfNeeded() = withContext(Dispatchers.IO) {
-        if (db.equipmentDao().count() == 0) {
-            val raw = context.assets.open("data/equipment.json").bufferedReader().use { it.readText() }
-            val items = json.decodeFromString<List<EquipmentItem>>(raw)
-                .filter { it.tag.isNotBlank() }
-                .map { it.toEntity() }
-            db.equipmentDao().upsertAll(items)
-        }
-        if (db.employeeDao().count() == 0) {
-            val raw = context.assets.open("data/employees.json").bufferedReader().use { it.readText() }
-            val items = json.decodeFromString<List<Employee>>(raw)
-                .filter { it.codeNo.isNotBlank() }
-                .map { it.toEntity() }
-            db.employeeDao().upsertAll(items)
-        }
-        val existingCats = db.workCategoryDao().getAll()
-        if (existingCats.isEmpty()) {
-            val now = nowIso()
-            WorkType.entries.forEach { wt ->
-                db.workCategoryDao().insertIgnore(
-                    WorkCategoryEntity(
-                        name = wt.labelEn,
-                        description = wt.labelAr,
-                        isActive = 1,
-                        createdAt = now,
-                        updatedAt = now,
-                    ),
-                )
+        SupabaseAutoSyncCoordinator.runWithoutAutoSync {
+            if (db.equipmentDao().count() == 0) {
+                val raw = context.assets.open("data/equipment.json").bufferedReader().use { it.readText() }
+                val items = json.decodeFromString<List<EquipmentItem>>(raw)
+                    .filter { it.tag.isNotBlank() }
+                    .map { it.toEntity() }
+                db.equipmentDao().upsertAll(items)
+            }
+            if (db.employeeDao().count() == 0) {
+                val raw = context.assets.open("data/employees.json").bufferedReader().use { it.readText() }
+                val items = json.decodeFromString<List<Employee>>(raw)
+                    .filter { it.codeNo.isNotBlank() }
+                    .map { it.toEntity() }
+                db.employeeDao().upsertAll(items)
+            }
+            val existingCats = db.workCategoryDao().getAll()
+            if (existingCats.isEmpty()) {
+                val now = nowIso()
+                WorkType.entries.forEach { wt ->
+                    db.workCategoryDao().insertIgnore(
+                        WorkCategoryEntity(
+                            name = wt.labelEn,
+                            description = wt.labelAr,
+                            isActive = 1,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                }
             }
         }
     }

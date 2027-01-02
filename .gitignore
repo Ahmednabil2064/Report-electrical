@@ -1,0 +1,24 @@
+# Android / Gradle build outputs
+*.iml
+.gradle/
+build/
+app/build/
+.build-outputs/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Secrets & local environment files (never commit!)
+.env
+.env.*
+!.env.example
+local.properties
+
+# Keystores (keep managed externally)
+*.jks
+*.keystore
+
+# IDE
+.idea/
+.DS_Store
